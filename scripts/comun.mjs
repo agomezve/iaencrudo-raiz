@@ -22,12 +22,12 @@ export const SCRIPTS = `<script>window.goatcounter = { path: function (p) { retu
 /** Barra superior, igual en todas las páginas. */
 export const BARRA = `<nav class="barra" aria-label="Principal">
 <a class="marca" href="/"><img src="/logo-96.png" alt="Logotipo de IA en Crudo" width="32" height="32">IA en Crudo</a>
-<span class="menu"><a href="/sobre-mi">Sobre mí</a><a href="/como-hacemos-este-contenido">Cómo lo hacemos</a><a href="/contacto">Contacto</a></span>
+<span class="menu"><a href="/informes/">Informes</a><a href="/sobre-mi">Sobre mí</a><a href="/como-hacemos-este-contenido">Cómo lo hacemos</a><a href="/contacto">Contacto</a></span>
 </nav>`;
 
 /** Pie reducido: legales, contacto y un único enlace a YouTube. */
 export const PIE = `<footer>
-<p>© 2026 IA en Crudo · <a href="/sobre-mi">Sobre mí</a> · <a href="/como-hacemos-este-contenido">Cómo hacemos este contenido</a> · <a href="/contacto">Contacto</a> · <a href="/aviso-legal">Aviso legal</a> · <a href="/politica-privacidad">Privacidad</a> · <a href="/politica-cookies">Cookies</a></p>
+<p>© 2026 IA en Crudo · <a href="/informes/">Informes</a> · <a href="/sobre-mi">Sobre mí</a> · <a href="/como-hacemos-este-contenido">Cómo hacemos este contenido</a> · <a href="/contacto">Contacto</a> · <a href="/aviso-legal">Aviso legal</a> · <a href="/politica-privacidad">Privacidad</a> · <a href="/politica-cookies">Cookies</a></p>
 <p>Síguenos en <a href="${YOUTUBE}">YouTube</a>, <a href="https://www.tiktok.com/@iaencrudo">TikTok</a> e <a href="https://www.instagram.com/iaencrudo">Instagram</a>.</p>
 </footer>`;
 

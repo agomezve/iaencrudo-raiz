@@ -11,8 +11,11 @@ const errores = [];
 const mal = (f, m) => errores.push(`${f}: ${m}`);
 
 const sitemap = [...leer('sitemap.xml').matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-const rutaDe = (f) => (f === 'index.html' ? '/' : `/${f.replace(/\.html$/, '')}`);
+const rutaDe = (f) => (f === 'index.html' ? '/' : `/${f.replace(/(^|\/)index\.html$/, '$1').replace(/\.html$/, '')}`);
 const archivos = readdirSync(RAIZ).filter((f) => f.endsWith('.html') && !IGNORAR.has(f) && !f.includes(' 2'));
+for (const dir of ['informes']) {
+  try { archivos.push(...readdirSync(new URL(`${dir}/`, RAIZ)).filter((f) => f.endsWith('.html') && !f.includes(' 2')).map((f) => `${dir}/${f}`)); } catch {}
+}
 
 for (const f of archivos) {
   const h = leer(f);
@@ -53,7 +56,7 @@ for (const f of archivos) {
 }
 
 for (const u of sitemap) {
-  const f = u === `${BASE}/` ? 'index.html' : `${u.slice(BASE.length + 1)}.html`;
+  const f = u.endsWith('/') ? `${u.slice(BASE.length + 1)}index.html` : `${u.slice(BASE.length + 1)}.html`;
   if (!archivos.includes(f)) mal('sitemap.xml', `${u} no tiene página`);
 }
 if (!/Sitemap: https:\/\/iaencrudo\.es\/sitemap\.xml/.test(leer('robots.txt'))) mal('robots.txt', 'no enlaza el sitemap');

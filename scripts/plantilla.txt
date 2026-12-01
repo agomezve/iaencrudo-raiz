@@ -88,6 +88,9 @@ footer a{color:var(--sub)}
 </section>
 </div>
 
+<h2 class="seccion">Informes del mes</h2>
+<p>Lo que dijeron los datos oficiales en noviembre de 2026, con tablas por provincia: <a href="/informes/gasolina-noviembre-2026">la gasolina y el diésel</a>, <a href="/informes/luz-noviembre-2026">el precio de la luz</a> y <a href="/informes/participacion-29n-provincias">la participación del 29-N</a>. Todos en <a href="/informes/">informes</a>.</p>
+
 <h2 class="seccion">Nuestras webs</h2>
 <div class="grid">
 <article class="card">

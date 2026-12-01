@@ -2,7 +2,7 @@
 // Genera las páginas fijas de iaencrudo.es (sobre mí, metodología, contacto, legales y 404),
 // el sitemap.xml y el robots.txt. Se lanza a mano tras cambiar un texto: node scripts/paginas.mjs
 // La portada (index.html) la genera scripts/generar.mjs con los datos del día.
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, readdirSync, existsSync } from 'node:fs';
 import { pagina, faqHtml, faqLd, EMAIL, YOUTUBE, TITULAR, URL_BASE, BARRA, PIE, SCRIPTS, ESTILOS, ESTILOS_EXTRA } from './comun.mjs';
 
 const RAIZ = new URL('..', import.meta.url);
@@ -338,7 +338,12 @@ ${PIE}
 `);
 
 // ---------------------------------------------------------------- sitemap.xml y robots.txt
-const RUTAS = ['/', '/sobre-mi', '/como-hacemos-este-contenido', '/contacto', '/aviso-legal', '/politica-privacidad', '/politica-cookies'];
+// Los informes los genera scripts/informes.mjs en informes/; aquí solo se añaden al sitemap.
+const INFORMES = existsSync(new URL('../informes/', import.meta.url))
+  ? readdirSync(new URL('../informes/', import.meta.url)).filter((f) => f.endsWith('.html') && !f.includes(' 2')).sort()
+      .map((f) => (f === 'index.html' ? '/informes/' : `/informes/${f.replace(/\.html$/, '')}`))
+  : [];
+const RUTAS = ['/', '/sobre-mi', '/como-hacemos-este-contenido', '/contacto', '/aviso-legal', '/politica-privacidad', '/politica-cookies', ...INFORMES];
 escribir('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${RUTAS.map((r) => `<url><loc>${URL_BASE}${r}</loc></url>`).join('\n')}
