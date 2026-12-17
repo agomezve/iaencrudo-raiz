@@ -12,7 +12,8 @@ import { homedir } from 'node:os';
 import { execSync } from 'node:child_process';
 import { pagina, faqHtml, faqLd, esc } from './comun.mjs';
 
-const RAIZ = new URL('..', import.meta.url);
+// SALIDA (opcional): carpeta donde escribir, para probar sin tocar los informes publicados.
+const RAIZ = process.env.SALIDA ? new URL(`file://${process.env.SALIDA.replace(/\/?$/, '/')}`) : new URL('..', import.meta.url);
 // Informes cerrados: ya publicados, no se rehacen (los datos de origen pueden cambiar después). Para rehacer uno, bórralo de aquí.
 const CERRADOS = {
   'informes/gasolina-noviembre-2026.html': 'La gasolina 95 bajó 23,2 céntimos (de 1,724 € a 1,492 €) y el diésel 17,3. Provincias más baratas y más caras.',
@@ -20,7 +21,7 @@ const CERRADOS = {
   'informes/participacion-29n-provincias.html': 'Participación del 79,52 %, 9,1 puntos más que la noche de 2023. Ranking de las 52 provincias.',
 };
 const escribir = (archivo, html) => {
-  if (CERRADOS[archivo]) return;
+  if (CERRADOS[archivo] && !process.env.SALIDA) return;
   const url = new URL(archivo, RAIZ);
   mkdirSync(new URL('.', url), { recursive: true });
   writeFileSync(url, html);
@@ -31,6 +32,7 @@ const AHORRO = process.env.AHORRO ?? `${H}/Desktop/webs/ahorro-web`;
 const ELECCIONES = process.env.ELECCIONES ?? `${H}/Desktop/webs/elecciones-web`;
 const VACACIONABLE = process.env.VACACIONABLE ?? `${H}/Desktop/webs/puentes-web`;
 const VIVIENDA = process.env.VIVIENDA ?? `${H}/Desktop/webs/vivienda-web`;
+const FINANZAS = process.env.FINANZAS ?? `${H}/Desktop/webs/finanzas-web`;
 // El histórico se lee de origin/main de RepostaBarato (el workflow diario lo actualiza allí, no en la copia local).
 const HISTORICO = process.env.HISTORICO;
 const leerHistorico = () => HISTORICO ? readFileSync(HISTORICO, 'utf8')
@@ -345,16 +347,218 @@ ${faqHtml(preguntas)}`;
   INFORMES.push({ ruta, h1, grupo: 'Diciembre de 2026', resumen: `El valor tasado subió un ${nf(nac.variacionAnual, 1)} % en un año, hasta ${eu(nac.m2)} el m². Las provincias más caras, las que más suben y el alquiler.` });
 }
 
+// ---------------------------------------------------------------- 6. El bolsillo en cada comunidad (cruza los datos de todas las webs)
+{
+  await import('./ts-hooks.mjs');
+  const F = await import(`${VACACIONABLE}/src/lib/festivos.ts`);
+  const { PROVINCIAS, slug } = await import(`${REPOSTA}/src/data/lugares.mjs`);
+  const J = (r) => JSON.parse(readFileSync(r, 'utf8'));
+  const ipc = J(`${FINANZAS}/src/data/ipc-ccaa.json`);
+  const paro = J(`${FINANZAS}/src/data/paro.json`);
+  const vComu = J(`${VIVIENDA}/src/data/comunidades.json`);
+  const vProv = J(`${VIVIENDA}/src/data/provincias.json`);
+  const vFu = J(`${VIVIENDA}/src/data/fuentes.json`);
+  const MES = ipc.mes; // último mes del IPC (y del paro)
+  if (paro.mes !== MES) throw new Error(`El paro (${paro.mes}) y el IPC (${MES}) no son del mismo mes`);
+  const nombreMes = new Date(`${MES}-15T12:00:00`).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+  const SLUG_VAC = { '01': 'andalucia', '02': 'aragon', '03': 'asturias', '04': 'baleares', '05': 'canarias', '06': 'cantabria', '07': 'castilla-y-leon', '08': 'castilla-la-mancha', '09': 'cataluna', '10': 'comunitat-valenciana', '11': 'extremadura', '12': 'galicia', '13': 'madrid', '14': 'murcia', '15': 'navarra', '16': 'pais-vasco', '17': 'la-rioja', '18': 'ceuta', '19': 'melilla' };
+  // Gasolina 95 y diésel: media del mes de cada provincia (RepostaBarato) y media simple de sus provincias.
+  const hist = leerHistorico().trim().split('\n').slice(1).map((l) => l.split(',')).filter(([f, t]) => f.startsWith(MES) && t === 'provincia');
+  const ccaaDeProv = Object.fromEntries(vProv.map((p) => [p.codigo, p.ccaa]));
+  const provSlugCcaa = Object.fromEntries(PROVINCIAS.map((p) => [slug(p.nombre), ccaaDeProv[p.id]]));
+  const gas = {};
+  for (const [, , s, g95, gsa] of hist) {
+    const c = provSlugCcaa[s];
+    if (!c) continue;
+    ((gas[c] ??= {})[s] ??= []).push([Number(g95), Number(gsa)]);
+  }
+  const mediaGas = (c, k) => {
+    const provs = Object.values(gas[c] ?? {});
+    if (!provs.length) return null;
+    return provs.map((d) => d.reduce((a, x) => a + x[k], 0) / d.length).reduce((a, x) => a + x, 0) / provs.length;
+  };
+  const ART = { 'Comunidad de Madrid': 'la Comunidad de Madrid', 'Región de Murcia': 'la Región de Murcia', 'Comunitat Valenciana': 'la Comunitat Valenciana' };
+  const filas = vComu.map((c) => {
+    const t = ipc.territorios.find((x) => x.codigo === c.codigo);
+    const pa = paro.comunidades.find((x) => x.codigo === Number(c.codigo));
+    const lista = F.festivos(SLUG_VAC[c.codigo], 2027);
+    return {
+      codigo: c.codigo, nombre: c.nombre, nom: ART[c.nombre] ?? c.nombre, slugVac: SLUG_VAC[c.codigo],
+      ipc: t.anual[MES], ipcVivienda: t.grupos.find((g) => g.nombre.startsWith('Vivienda'))?.anual,
+      g95: mediaGas(c.codigo, 0), gsa: mediaGas(c.codigo, 1),
+      m2: c.compra?.m2, varM2: c.compra?.variacionAnual, alq: c.alquiler?.mes,
+      paro: pa?.total, paroVar: pa ? (pa.total / pa.anterior - 1) * 100 : null,
+      laborables: F.laborables(2027, lista).total,
+    };
+  });
+  const nac = ipc.territorios.find((x) => x.codigo === '00');
+  const ord = (k, asc = true) => filas.filter((f) => f[k] != null).sort((a, b) => (asc ? a[k] - b[k] : b[k] - a[k]));
+  const pc = (n, d = 1) => (Math.abs(n) < 0.05 ? '0,0 %' : `${n >= 0 ? '+' : '−'}${nf(Math.abs(n), d)} %`);
+  const y = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} y ${a.at(-1)}` : a[0]);
+  const grupoMax = [...nac.grupos].sort((a, b) => b.anual - a.anual)[0];
+  const ipcAlto = ord('ipc', false), g95 = ord('g95'), m2 = ord('m2', false), subeM2 = ord('varM2', false), alq = ord('alq', false), paroBaja = ord('paroVar');
+  const PUB = '17 de diciembre de 2026';
+  const ruta = '/informes/bolsillo-por-comunidad-noviembre-2026';
+  const h1 = `El bolsillo en cada comunidad: ${nombreMes}`;
+  const titulo = `Precios, vivienda y paro por comunidad (${nombreMes})`;
+  const descripcion = `Inflación, gasolina, vivienda, alquiler, paro y días laborables de 2027 en las 19 comunidades, con datos del INE, el SEPE, el Ministerio y el BOE.`;
+  const preguntas = [
+    { q: `¿En qué comunidad subieron más los precios en ${nombreMes}?`, a: `En ${ipcAlto[0].nom}, con una inflación anual del ${nf(ipcAlto[0].ipc, 1)} % según el INE, frente al ${nf(nac.anual[MES], 1)} % de España. Donde menos, en ${ipcAlto.at(-1).nom} (${nf(ipcAlto.at(-1).ipc, 1)} %).` },
+    { q: '¿Dónde es más barata la gasolina?', a: `Con la media de ${nombreMes}, en ${g95[0].nom} (${eur(g95[0].g95)} el litro de gasolina 95). La más cara, ${g95.at(-1).nom} (${eur(g95.at(-1).g95)}).` },
+    { q: '¿Dónde es más cara la vivienda?', a: `En ${m2[0].nom}, con ${nf(m2[0].m2, 0)} € el metro cuadrado de valor tasado. Donde más ha subido en un año es ${subeM2[0].nom} (${pc(subeM2[0].varM2)}).` },
+  ];
+  const cuerpo = `<p class="fecha">Publicado el ${PUB} · IPC y paro de ${nombreMes}, vivienda del ${vFu.compra.periodo}</p>
+<p><strong>Los precios subieron un ${nf(nac.anual[MES], 1)} % en España en el último año, pero no igual en todas partes:</strong> en ${ipcAlto[0].nom} la inflación fue del ${nf(ipcAlto[0].ipc, 1)} % y en ${ipcAlto.at(-1).nom}, del ${nf(ipcAlto.at(-1).ipc, 1)} %. Este informe junta en una sola tabla lo que miden por separado nuestras webs: precios, gasolina, vivienda, alquiler, paro y días de trabajo de 2027, comunidad por comunidad.</p>
+
+<h2>Las 19 comunidades en una tabla</h2>
+${tabla(['Comunidad', `Inflación anual (${nombreMes})`, 'Gasolina 95 (media del mes)', 'Vivienda €/m²', 'Vivienda en un año', 'Alquiler mediano', 'Paro en el mes', 'Días laborables 2027'], filas.map((f) => [esc(f.nombre), `${nf(f.ipc, 1)} %`, f.g95 ? eur(f.g95) : '—', f.m2 ? `${nf(f.m2, 0)} €` : '—', f.varM2 != null ? pc(f.varM2) : '—', f.alq ? `${nf(f.alq, 0)} €` : '—', f.paroVar != null ? pc(f.paroVar) : '—', `<a href="https://vacacionable.iaencrudo.es/calendario-laboral-2027/${f.slugVac}">${f.laborables}</a>`]))}
+
+<h2>Precios: dónde ha subido más la vida</h2>
+<p>La inflación anual de ${nombreMes} fue más alta en ${y(ipcAlto.slice(0, 3).map((f) => `${f.nom} (${nf(f.ipc, 1)} %)`))} y más baja en ${y(ipcAlto.slice(-3).reverse().map((f) => `${f.nom} (${nf(f.ipc, 1)} %)`))}. ${grupoMax.nombre.startsWith('Vivienda') ? `El grupo de gasto que más se encareció en España fue el de vivienda, agua, electricidad y gas (+${nf(grupoMax.anual, 1)} %), y donde más, en ${ord('ipcVivienda', false)[0].nom} (+${nf(ord('ipcVivienda', false)[0].ipcVivienda, 1)} %).` : `El grupo de gasto que más se encareció en España fue «${esc(grupoMax.nombre.toLowerCase())}» (+${nf(grupoMax.anual, 1)} %). El de vivienda, agua, electricidad y gas subió un ${nf(nac.grupos.find((g) => g.nombre.startsWith('Vivienda')).anual, 1)} %, y donde más, en ${ord('ipcVivienda', false)[0].nom} (${nf(ord('ipcVivienda', false)[0].ipcVivienda, 1)} %).`} La evolución mes a mes está en ${ext('https://capitalpractico.iaencrudo.es/ipc-por-comunidades', 'el IPC por comunidades de CapitalPráctico')}.</p>
+
+<h2>Gasolina: hasta ${cent(g95.at(-1).g95 - g95[0].g95)} céntimos de diferencia</h2>
+<p>Con la media de ${nombreMes}, la gasolina 95 fue más barata en ${y(g95.slice(0, 3).map((f) => `${f.nom} (${eur(f.g95)})`))} y más cara en ${y(g95.slice(-3).reverse().map((f) => `${f.nom} (${eur(f.g95)})`))}. En un depósito de 50 litros son ${nf((g95.at(-1).g95 - g95[0].g95) * 50, 2)} € entre la comunidad más barata y la más cara. La gasolinera más barata de tu zona, hoy, en ${ext('https://repostabarato.iaencrudo.es/', 'RepostaBarato')}.</p>
+
+<h2>Vivienda y alquiler</h2>
+<p>El metro cuadrado de valor tasado va de ${nf(m2[0].m2, 0)} € en ${m2[0].nom} a ${nf(m2.at(-1).m2, 0)} € en ${m2.at(-1).nom}. En un año ha subido más en ${y(subeM2.slice(0, 3).map((f) => `${f.nom} (${pc(f.varM2)})`))}. El alquiler mediano de los contratos declarados es más alto en ${y(alq.slice(0, 2).map((f) => `${f.nom} (${nf(f.alq, 0)} € al mes)`))}, y más bajo en ${alq.at(-1).nom} (${nf(alq.at(-1).alq, 0)} €). Las provincias, en <a href="/informes/vivienda-provincias-2026">el informe de vivienda por provincia</a>, y tu municipio, en ${ext('https://viviendaclara.iaencrudo.es/precios', 'ViviendaClara')}.</p>
+
+<h2>Paro registrado</h2>
+<p>En ${nombreMes} el paro registrado ${paro.nacional.total < paro.nacional.anterior ? 'bajó' : 'subió'} en España en ${nf(Math.abs(paro.nacional.total - paro.nacional.anterior), 0)} personas, hasta ${nf(paro.nacional.total, 0)}. Por comunidades, donde más bajó fue ${y(paroBaja.slice(0, 3).map((f) => `${f.nom} (${pc(f.paroVar)})`))}; donde más subió, ${y(paroBaja.slice(-2).reverse().map((f) => `${f.nom} (${pc(f.paroVar)})`))}. El detalle por provincia, en ${ext('https://capitalpractico.iaencrudo.es/paro-por-provincia', 'el paro por provincia de CapitalPráctico')}.</p>
+
+<h2>Cómo se ha calculado</h2>
+<p>Cada columna sale de una fuente oficial distinta, que recoge una de nuestras webs: la inflación anual y la del grupo de vivienda, del ${ext(ipc.url, 'IPC del INE')}; la gasolina, de los precios diarios del Ministerio para la Transición Ecológica (media del mes de cada provincia y media simple de las provincias de cada comunidad, no ponderada por ventas); la vivienda, del ${ext(vFu.compra.url, 'valor tasado del Ministerio de Vivienda y Agenda Urbana')} (${vFu.compra.periodo}); el alquiler, del ${ext(vFu.alquiler.url, 'SERPAVI')} (contratos de ${vFu.alquiler.periodo}); el paro registrado, del ${ext(paro.url, 'SEPE')}, comparado con el mes anterior; y los días laborables de 2027 (de lunes a viernes, sin las dos fiestas locales), de la resolución de festivos del BOE. Los periodos no son los mismos en todas las columnas: cada una usa el último dato publicado.</p>
+${faqHtml(preguntas)}`;
+  escribir('informes/bolsillo-por-comunidad-noviembre-2026.html', pagina({
+    ruta, titulo, h1, descripcion, ogDescripcion: descripcion, tipo: 'Article', cuerpo,
+    ld: [articulo(h1, `https://iaencrudo.es${ruta}`, descripcion, '2026-12-17'), faqLd(preguntas)],
+  }));
+  INFORMES.push({ ruta, h1, grupo: 'Diciembre de 2026', resumen: `Inflación del ${nf(nac.anual[MES], 1)} % en España, de ${nf(ipcAlto.at(-1).ipc, 1)} a ${nf(ipcAlto[0].ipc, 1)} % según la comunidad. Gasolina, vivienda, alquiler, paro y días laborables de las 19, en una tabla.` });
+}
+
+// ---------------------------------------------------------------- 7. Gasolina y luz de cada mes cerrado (desde diciembre de 2026)
+// Se generan solos cuando el mes tiene datos completos: basta con ejecutar este script el día 1 o 2 del mes siguiente.
+// Noviembre de 2026 tiene sus propios bloques (1 y 2) y está en CERRADOS.
+{
+  const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const nomMes = (m) => `${MESES[Number(m.slice(5, 7)) - 1]} de ${m.slice(0, 4)}`;
+  const mesAnt = (m, n = 1) => { const d = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 - n, 1)); return d.toISOString().slice(0, 7); };
+  const ultimoDia = (m) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).toISOString().slice(0, 10);
+  const sig = (m) => mesAnt(m, -1);
+  const fechaPub = (m) => `${sig(m)}-01`;
+  const grupoDe = (m) => { const n = nomMes(sig(m)); return n[0].toUpperCase() + n.slice(1); };
+  const hoy = new Date().toISOString().slice(0, 10);
+  const DESDE = process.env.INFORMES_DESDE ?? '2026-12'; // solo para pruebas
+  const verbo = (d) => (d < 0 ? 'bajó' : 'subió');
+  const signo = (d) => (d < 0 ? '−' : '+');
+
+  // Gasolina
+  const filas = leerHistorico().trim().split('\n').slice(1).map((l) => {
+    const [fecha, tipo, s, g95, gsa] = l.split(',');
+    return { fecha, tipo, slug: s, g95: Number(g95), gsa: Number(gsa) };
+  });
+  const { PROVINCIAS, slug } = await import(`${REPOSTA}/src/data/lugares.mjs`);
+  const nombreProv = Object.fromEntries(PROVINCIAS.map((p) => [slug(p.nombre), p.nombre]));
+  const mesesG = [...new Set(filas.map((f) => f.fecha.slice(0, 7)))].filter((m) => m >= DESDE && hoy > ultimoDia(m) && filas.some((f) => f.fecha === ultimoDia(m) && f.tipo === 'es'));
+  for (const MES of mesesG) {
+    const delMes = filas.filter((f) => f.fecha.startsWith(MES));
+    const esM = delMes.filter((f) => f.tipo === 'es').sort((a, b) => a.fecha.localeCompare(b.fecha));
+    const ini = esM[0], fin = esM.at(-1);
+    const media = (arr, k) => arr.reduce((a, f) => a + f[k], 0) / arr.length;
+    const ant = filas.filter((f) => f.fecha.startsWith(mesAnt(MES)) && f.tipo === 'es');
+    const d95 = fin.g95 - ini.g95, dGsa = fin.gsa - ini.gsa;
+    const provs = [...new Set(delMes.filter((f) => f.tipo === 'provincia').map((f) => f.slug))].map((s) => {
+      const p = delMes.filter((f) => f.tipo === 'provincia' && f.slug === s).sort((a, b) => a.fecha.localeCompare(b.fecha));
+      return { nombre: nombreProv[s] ?? s, m95: media(p, 'g95'), mGsa: media(p, 'gsa'), b95: p.at(-1).g95, d95: p.at(-1).g95 - p[0].g95 };
+    });
+    const b95 = [...provs].sort((a, b) => a.m95 - b.m95), bGsa = [...provs].sort((a, b) => a.mGsa - b.mGsa);
+    const dif = b95.at(-1).m95 - b95[0].m95;
+    let diasBaja = 0; for (let i = 1; i < esM.length; i++) if (esM[i].g95 < esM[i - 1].g95) diasBaja++;
+    const n = nomMes(MES), ruta = `/informes/gasolina-${n.replace(' de ', '-')}`;
+    const h1 = `La gasolina y el diésel en ${n}`;
+    const titulo = `Gasolina en ${n}: ${verbo(d95)} ${cent(d95)} céntimos el litro`;
+    const descripcion = `La gasolina 95 pasó de ${eur(ini.g95)} a ${eur(fin.g95)} el litro en ${n} (${signo(d95)}${cent(d95)} céntimos). Media por provincia con datos del Ministerio.`;
+    const preguntas = [
+      { q: `¿Cuánto ${verbo(d95)} la gasolina en ${n}?`, a: `La media de España de la gasolina 95 pasó de ${eur(ini.g95)} el litro el ${fechaLarga(ini.fecha)} a ${eur(fin.g95)} el ${fechaLarga(fin.fecha)}: ${cent(d95)} céntimos ${d95 < 0 ? 'menos' : 'más'}. El diésel pasó de ${eur(ini.gsa)} a ${eur(fin.gsa)}.` },
+      { q: `¿En qué provincia fue más barata la gasolina en ${n}?`, a: `Con la media del mes, en ${b95[0].nombre} (${eur(b95[0].m95)}), seguida de ${b95[1].nombre} y ${b95[2].nombre}. La más cara fue ${b95.at(-1).nombre} (${eur(b95.at(-1).m95)}).` },
+      { q: '¿De dónde salen estos datos?', a: 'Del listado de precios de las gasolineras que publica cada día el Ministerio para la Transición Ecológica (Geoportal de Hidrocarburos). RepostaBarato guarda cada mañana la media de España, de cada provincia y de 50 ciudades; aquí se hacen las medias del mes.' },
+    ];
+    const cuerpo = `<p class="fecha">Publicado el ${fechaLarga(fechaPub(MES))} de ${fechaPub(MES).slice(0, 4)} · datos del ${fechaLarga(ini.fecha)} al ${fechaLarga(fin.fecha)}</p>
+<p><strong>La gasolina 95 ${verbo(d95)} ${cent(d95)} céntimos por litro en ${n}:</strong> de ${eur(ini.g95)} el ${fechaLarga(ini.fecha)} a ${eur(fin.g95)} el ${fechaLarga(fin.fecha)}, con la media de las gasolineras de España. El diésel ${verbo(dGsa)} ${cent(dGsa)} céntimos, de ${eur(ini.gsa)} a ${eur(fin.gsa)}. Un depósito de 50 litros de gasolina cuesta ${nf(Math.abs(d95) * 50, 2)} € ${d95 < 0 ? 'menos' : 'más'} que a principios de mes.</p>
+<h2>Las cifras del mes</h2>
+${tabla(['', 'Gasolina 95', 'Diésel'], [
+  [fechaLarga(ini.fecha), eur(ini.g95), eur(ini.gsa)],
+  [fechaLarga(fin.fecha), eur(fin.g95), eur(fin.gsa)],
+  ['Diferencia', `${signo(d95)}${cent(d95)} cént.`, `${signo(dGsa)}${cent(dGsa)} cént.`],
+  [`Media de ${MESES[Number(MES.slice(5)) - 1]}`, eur(media(esM, 'g95')), eur(media(esM, 'gsa'))],
+  ...(ant.length ? [[`Media de ${MESES[Number(mesAnt(MES).slice(5)) - 1]}`, eur(media(ant, 'g95')), eur(media(ant, 'gsa'))]] : []),
+])}
+<p>El precio medio de la gasolina 95 bajó respecto al día anterior en ${diasBaja} de los ${esM.length - 1} días con dato del mes.</p>
+<h2>Dónde fue más barato repostar</h2>
+<p>Entre la provincia más barata y la más cara hubo <strong>${cent(dif)} céntimos por litro</strong> de diferencia en la media del mes: unos ${nf(dif * 50, 2)} € en un depósito de 50 litros.</p>
+${tabla(['', 'Gasolina 95 (media del mes)', 'Diésel (media del mes)'], [0, 1, 2].map((i) => [`${i + 1}.ª más barata`, `${b95[i].nombre}: ${eur(b95[i].m95)}`, `${bGsa[i].nombre}: ${eur(bGsa[i].mGsa)}`]).concat([0, 1, 2].map((i) => [`${i + 1}.ª más cara`, `${b95.at(-1 - i).nombre}: ${eur(b95.at(-1 - i).m95)}`, `${bGsa.at(-1 - i).nombre}: ${eur(bGsa.at(-1 - i).mGsa)}`])))}
+<p>La gasolinera más barata de tu zona hoy, con su dirección y precio, en ${ext('https://repostabarato.iaencrudo.es/', 'RepostaBarato')}.</p>
+<h2>Las 52 provincias</h2>
+${tabla(['Provincia', 'Gasolina 95, media', `Gasolina 95, ${fechaLarga(fin.fecha)}`, 'Diésel, media', 'Cambio de la gasolina en el mes'], b95.map((p) => [esc(p.nombre), eur(p.m95), eur(p.b95), eur(p.mGsa), `${signo(p.d95)}${cent(p.d95)} cént.`]))}
+<h2>Cómo se ha calculado</h2>
+<p>Cada mañana, RepostaBarato descarga el listado oficial de precios de todas las gasolineras de España que publica el Ministerio para la Transición Ecológica y el Reto Demográfico y guarda la media simple de las estaciones de cada provincia y de España. La «media del mes» es la media de esos valores diarios. Es una media por gasolinera, no por litro vendido. Los precios incluyen impuestos. Si algún día no se pudo descargar el listado, ese día no cuenta.</p>
+<p>Fuente: ${ext('https://geoportalgasolineras.es/', 'Geoportal de Hidrocarburos, Ministerio para la Transición Ecológica')}. Más detalles en <a href="/como-hacemos-este-contenido">cómo hacemos este contenido</a>.</p>
+${faqHtml(preguntas)}`;
+    escribir(`informes${ruta.slice(9)}.html`, pagina({ ruta, titulo, h1, descripcion, ogDescripcion: descripcion, tipo: 'Article', cuerpo, ld: [articulo(h1, `https://iaencrudo.es${ruta}`, descripcion, fechaPub(MES)), faqLd(preguntas)] }));
+    INFORMES.push({ ruta, h1, grupo: grupoDe(MES), resumen: `La gasolina 95 ${verbo(d95)} ${cent(d95)} céntimos (de ${eur(ini.g95)} a ${eur(fin.g95)}) y el diésel ${cent(dGsa)}. Provincias más baratas y más caras.` });
+  }
+
+  // Luz
+  const luz = JSON.parse(readFileSync(`${AHORRO}/src/data/luz-mensual.json`, 'utf8'));
+  const IMP = 1.0511269632 * 1.21;
+  const kwh = (x) => `${nf(x * IMP, 4)} €/kWh`;
+  const hora = (h) => `${String(h).padStart(2, '0')}:00`;
+  const m = (id) => luz.meses.find((x) => x.mes === id);
+  for (const L of luz.meses.filter((x) => x.mes >= DESDE && x.completo)) {
+    const MES = L.mes, n = nomMes(MES), prev = m(mesAnt(MES)), haceAnio = m(mesAnt(MES, 12));
+    const varA = haceAnio ? (L.media / haceAnio.media - 1) * 100 : null;
+    const ruta = `/informes/luz-${n.replace(' de ', '-')}`;
+    const h1 = `El precio de la luz en ${n}`;
+    const titulo = varA != null ? `Precio de la luz en ${n}: ${signo(varA)}${nf(Math.abs(varA), 0)} % que hace un año` : `Precio de la luz en ${n}`;
+    const descripcion = `El PVPC costó de media ${kwh(L.media)} con impuestos en ${n}${varA != null ? `, un ${nf(Math.abs(varA), 0)} % ${varA >= 0 ? 'más' : 'menos'} que un año antes` : ''}. Horas y días más baratos, con datos de REE.`;
+    const preguntas = [
+      { q: `¿Cuánto costó la luz en ${n}?`, a: `El término de energía del PVPC costó de media ${kwh(L.media)} con impuestos (${nf(L.media, 4)} €/kWh sin impuestos), según los precios por horas de Red Eléctrica.` },
+      ...(varA != null ? [{ q: '¿Es más cara la luz que hace un año?', a: `${varA >= 0 ? 'Sí' : 'No'}: ${n} fue un ${nf(Math.abs(varA), 0)} % ${varA >= 0 ? 'más caro' : 'más barato'} que ${nomMes(haceAnio.mes)} (${kwh(haceAnio.media)}).` }] : []),
+      { q: `¿A qué hora fue más barata la luz en ${n}?`, a: `A las ${hora(L.horaBarata)}, con una media de ${kwh(L.precioHoraBarata)}. La más cara, a las ${hora(L.horaCara)}: ${kwh(L.precioHoraCara)}.` },
+    ];
+    const cuerpo = `<p class="fecha">Publicado el ${fechaLarga(fechaPub(MES))} de ${fechaPub(MES).slice(0, 4)} · ${L.dias} días con datos</p>
+<p><strong>La luz del PVPC (la tarifa regulada) costó de media ${kwh(L.media)} con impuestos en ${n}</strong>${varA != null ? `, un ${nf(Math.abs(varA), 0)} % ${varA >= 0 ? 'más' : 'menos'} que un año antes` : ''}${prev ? ` y un ${nf(Math.abs((L.media / prev.media - 1) * 100), 0)} % ${L.media >= prev.media ? 'más' : 'menos'} que el mes anterior` : ''}. Para un hogar que gasta unos 270 kWh al mes, solo la energía sale por unos ${nf(L.media * IMP * 270, 2)} €.</p>
+<h2>El mes en cifras</h2>
+${tabla(['', 'Sin impuestos', 'Con impuestos'], [
+  ['Media del mes', `${nf(L.media, 4)} €/kWh`, kwh(L.media)],
+  [`Hora más barata (${hora(L.horaBarata)})`, `${nf(L.precioHoraBarata, 4)} €/kWh`, kwh(L.precioHoraBarata)],
+  [`Hora más cara (${hora(L.horaCara)})`, `${nf(L.precioHoraCara, 4)} €/kWh`, kwh(L.precioHoraCara)],
+  [`Día más barato (${fechaLarga(L.diaBarato.fecha)})`, `${nf(L.diaBarato.media, 4)} €/kWh`, kwh(L.diaBarato.media)],
+  [`Día más caro (${fechaLarga(L.diaCaro.fecha)})`, `${nf(L.diaCaro.media, 4)} €/kWh`, kwh(L.diaCaro.media)],
+])}
+<p>Entre la hora más barata y la más cara hubo una diferencia de ${nf((L.precioHoraCara / L.precioHoraBarata - 1) * 100, 0)} %. Poner la lavadora o el lavavajillas a las ${hora(L.horaBarata)} en lugar de a las ${hora(L.horaCara)} es lo que más baja la factura con el PVPC.</p>
+<h2>Los últimos 13 meses</h2>
+${tabla(['Mes', 'Media con impuestos', 'Hora más barata', 'Hora más cara'], luz.meses.filter((x) => x.mes <= MES).slice(-13).map((x) => [nomMes(x.mes), kwh(x.media), hora(x.horaBarata), hora(x.horaCara)]))}
+<h2>Cómo se ha calculado</h2>
+<p>Se usa el término de energía del PVPC 2.0TD (con peajes y cargos) que publica Red Eléctrica para cada hora. La media del mes es la media de todas sus horas. «Con impuestos» suma el Impuesto Especial sobre la Electricidad (5,11269632 %) y el IVA del 21 %. No incluye el término de potencia ni el alquiler del contador. El precio de cada hora de hoy está en ${ext('https://ahorroluz.iaencrudo.es/precio-luz-hoy', 'AhorroLuz')}.</p>
+<p>Fuente: ${ext(luz.url, 'Red Eléctrica de España (REE)')}.</p>
+${faqHtml(preguntas)}`;
+    escribir(`informes${ruta.slice(9)}.html`, pagina({ ruta, titulo, h1, descripcion, ogDescripcion: descripcion, tipo: 'Article', cuerpo, ld: [articulo(h1, `https://iaencrudo.es${ruta}`, descripcion, fechaPub(MES)), faqLd(preguntas)] }));
+    INFORMES.push({ ruta, h1, grupo: grupoDe(MES), resumen: `PVPC medio de ${kwh(L.media)} con impuestos${varA != null ? `, un ${nf(Math.abs(varA), 0)} % ${varA >= 0 ? 'más' : 'menos'} que hace un año` : ''}. Horas y días más baratos.` });
+  }
+}
+
 // ---------------------------------------------------------------- Índice
 {
-  const descripcion = 'Informes de IA en Crudo con datos oficiales: gasolina, luz, vivienda, festivos y elecciones, con tablas por provincia y cómo se calcula cada cifra.';
-  const grupos = [...new Set(INFORMES.map((i) => i.grupo ?? 'Noviembre de 2026'))].reverse();
+  const descripcion = 'Informes con datos oficiales: gasolina, luz, vivienda, IPC, paro, festivos y elecciones, con tablas por provincia y cómo se calcula cada cifra.';
+  const MESN = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const clave = (g) => { const [mes, , anio] = g.toLowerCase().split(' '); return `${anio}-${String(MESN.indexOf(mes) + 1).padStart(2, '0')}`; };
+  const grupos = [...new Set(INFORMES.map((i) => i.grupo ?? 'Noviembre de 2026'))].sort((a, b) => clave(b).localeCompare(clave(a)));
   const cuerpo = `<p>Cada mes resumimos lo que dicen los datos oficiales que recogen nuestras webs: qué ha pasado con el precio de la gasolina, de la luz y de la vivienda, cómo quedan los festivos y otros datos que afectan al bolsillo. Cada informe lleva tablas por provincia o comunidad, la fuente oficial enlazada y la explicación de cómo se calcula cada cifra, con sus límites.</p>
-<p>No son noticias copiadas: las cifras se calculan con los datos que nuestras webs descargan cada día de los organismos públicos (el Ministerio para la Transición Ecológica, Red Eléctrica, el BOE, el Ministerio de Vivienda y el Ministerio del Interior). Si encuentras un error, escríbenos desde <a href="/contacto">contacto</a> y lo corregimos indicando la fecha.</p>
+<p>No son noticias copiadas: las cifras se calculan con los datos que nuestras webs descargan cada día de los organismos públicos (el Ministerio para la Transición Ecológica, Red Eléctrica, el BOE, el Ministerio de Vivienda, el INE, el SEPE y el Ministerio del Interior). Si encuentras un error, escríbenos desde <a href="/contacto">contacto</a> y lo corregimos indicando la fecha.</p>
 ${grupos.map((g) => `<h2>${g}</h2>
 <ul>${INFORMES.filter((i) => (i.grupo ?? 'Noviembre de 2026') === g).map((i) => `<li><a href="${i.ruta}">${esc(i.h1)}</a>. ${esc(CERRADOS[`informes${i.ruta.slice(9)}.html`] ?? i.resumen)}</li>`).join('')}</ul>`).join('\n')}
 <h2>Qué datos usamos</h2>
-<ul><li><strong>Carburantes:</strong> precios de todas las gasolineras de España del Geoportal de Hidrocarburos, guardados cada mañana por RepostaBarato.</li><li><strong>Luz:</strong> PVPC por horas de Red Eléctrica de España, recogido por AhorroLuz.</li><li><strong>Festivos:</strong> resolución anual del BOE y boletines de cada comunidad, recogidos por Vacacionable.</li><li><strong>Vivienda:</strong> valor tasado del Ministerio de Vivienda y Agenda Urbana y alquiler del SERPAVI, recogidos por ViviendaClara.</li><li><strong>Elecciones:</strong> escrutinio provisional del Ministerio del Interior, recogido por Elecciones al Día.</li></ul>
+<ul><li><strong>Carburantes:</strong> precios de todas las gasolineras de España del Geoportal de Hidrocarburos, guardados cada mañana por RepostaBarato.</li><li><strong>Luz:</strong> PVPC por horas de Red Eléctrica de España, recogido por AhorroLuz.</li><li><strong>Festivos:</strong> resolución anual del BOE y boletines de cada comunidad, recogidos por Vacacionable.</li><li><strong>Vivienda:</strong> valor tasado del Ministerio de Vivienda y Agenda Urbana y alquiler del SERPAVI, recogidos por ViviendaClara.</li><li><strong>Precios y empleo:</strong> IPC del INE y paro registrado del SEPE, recogidos por CapitalPráctico.</li><li><strong>Elecciones:</strong> escrutinio provisional del Ministerio del Interior, recogido por Elecciones al Día.</li></ul>
 <p>Cómo los recogemos y sus límites, en <a href="/como-hacemos-este-contenido">cómo hacemos este contenido</a>.</p>`;
   escribir('informes/index.html', pagina({ ruta: '/informes/', titulo: 'Informes mensuales con datos oficiales | IA en Crudo', h1: 'Informes con datos oficiales', descripcion, ogDescripcion: descripcion, tipo: 'CollectionPage', cuerpo }));
 }

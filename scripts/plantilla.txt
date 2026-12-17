@@ -91,6 +91,7 @@ footer a{color:var(--sub)}
 <h2 class="seccion">Informes con datos oficiales</h2>
 <p>Análisis propios con tablas por provincia o comunidad, calculados con los datos que recogen nuestras webs:</p>
 <ul>
+<li><a href="/informes/bolsillo-por-comunidad-noviembre-2026">El bolsillo en cada comunidad</a>: inflación, gasolina, vivienda, alquiler y paro de las 19, en una tabla.</li>
 <li><a href="/informes/festivos-2027-comunidades">Festivos de 2027: qué comunidad libra más días</a>, con 22 días de vacaciones.</li>
 <li><a href="/informes/vivienda-provincias-2026">Cuánto cuesta una vivienda en cada provincia</a> y dónde ha subido más.</li>
 <li><a href="/informes/gasolina-noviembre-2026">La gasolina y el diésel en noviembre de 2026</a>.</li>
