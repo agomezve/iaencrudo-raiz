@@ -657,6 +657,61 @@ ${faqHtml(preguntas)}`;
   INFORMES.push({ ruta, h1, grupo: 'Estudios', resumen: `De madrugada en ${y(deMadrugada)}; a mediodía el resto del año. ${ms.length} meses de precios del PVPC.` });
 }
 
+
+// ---------------------------------------------------------------- 10. Estudio: la luz en 2026 frente a 2024 y 2025 (PVPC de REE)
+{
+  const luz = JSON.parse(readFileSync(`${AHORRO}/src/data/luz-mensual.json`, 'utf8'));
+  const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const anios = [...new Set(luz.meses.map((m) => m.mes.slice(0, 4)))].sort();
+  const ANIO = anios.at(-1);
+  const de = (a) => luz.meses.filter((m) => m.completo && m.mes.startsWith(a));
+  // Se comparan los mismos meses completos del año en curso en los tres años.
+  const meses = de(ANIO).map((m) => m.mes.slice(5));
+  const media = (a, campo = 'media') => { const v = de(a).filter((m) => meses.includes(m.mes.slice(5))); return v.reduce((x, m) => x + m[campo] * m.dias, 0) / v.reduce((x, m) => x + m.dias, 0); };
+  const medias = Object.fromEntries(anios.map((a) => [a, media(a)]));
+  const pct = (a, b) => `${a >= b ? '+' : '−'}${nf(Math.abs((a / b - 1) * 100), 0)} %`;
+  const mes = (a, mm) => luz.meses.find((m) => m.mes === `${a}-${mm}` && m.completo);
+  const ult = de(ANIO).at(-1);
+  const mmUlt = ult.mes.slice(5);
+  const antUlt = mes(String(Number(ANIO) - 1), mmUlt);
+  const carosAnio = de(ANIO).filter((m) => anios.slice(0, -1).every((a) => { const o = mes(a, m.mes.slice(5)); return o && m.media > o.media; })).map((m) => MESES[Number(m.mes.slice(5)) - 1]);
+  const primerSemestre = de(ANIO).filter((m) => Number(m.mes.slice(5)) <= 6);
+  const segundo = de(ANIO).filter((m) => Number(m.mes.slice(5)) >= 7);
+  const mediaDe = (v) => v.reduce((x, m) => x + m.media * m.dias, 0) / v.reduce((x, m) => x + m.dias, 0);
+  const parcial = luz.meses.find((m) => !m.completo && m.mes.startsWith(ANIO));
+  const nochesCaras = de(ANIO).filter((m) => m.noche > m.media).map((m) => MESES[Number(m.mes.slice(5)) - 1]);
+  const y = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} y ${a.at(-1)}` : a[0] ?? '');
+  const rango = `${MESES[Number(meses[0]) - 1]} a ${MESES[Number(meses.at(-1)) - 1]}`;
+  const kwh = (v) => `${nf(v, 4)} €`;
+  const c100 = (v) => `${nf(v * 100, 2)} €`;
+  const cuanto = (a, b) => `un ${nf(Math.abs((a / b - 1) * 100), 0)} % ${a >= b ? 'más' : 'menos'}`;
+  const ruta = `/informes/precio-luz-${ANIO}`;
+  const h1 = `Precio de la luz en ${ANIO}: cuánto ha subido frente a ${anios[0]} y ${anios[1]}`;
+  const titulo = `Precio de la luz en ${ANIO} frente a ${anios[0]} y ${anios[1]} (PVPC)`;
+  const descripcion = `El kWh del PVPC de ${rango} de ${ANIO} costó ${kwh(medias[ANIO])} de media sin impuestos, ${cuanto(medias[ANIO], medias[anios[1]])} que en ${anios[1]}. Mes a mes, datos de REE.`;
+  const preguntas = [
+    { q: `¿Ha subido la luz en ${ANIO}?`, a: `Sí. De ${rango}, el término de energía del PVPC costó de media ${kwh(medias[ANIO])} por kWh sin impuestos, ${cuanto(medias[ANIO], medias[anios[1]])} que en los mismos meses de ${anios[1]} (${kwh(medias[anios[1]])}) y ${cuanto(medias[ANIO], medias[anios[0]])} que en ${anios[0]} (${kwh(medias[anios[0]])}).` },
+    { q: `¿Cuál ha sido el mes más caro de ${ANIO}?`, a: (() => { const m = [...de(ANIO)].sort((a, b) => b.media - a.media)[0]; return `${MESES[Number(m.mes.slice(5)) - 1][0].toUpperCase() + MESES[Number(m.mes.slice(5)) - 1].slice(1)}, con ${kwh(m.media)} por kWh de media sin impuestos. El día más caro de ese mes fue el ${Number(m.diaCaro.fecha.slice(8))}.`; })() },
+    { q: '¿Cuánto más pago por cada 100 kWh?', a: `En ${MESES[Number(mmUlt) - 1]} de ${ANIO}, 100 kWh de energía con el PVPC costaron unos ${c100(ult.media)} sin impuestos${antUlt ? `, frente a ${c100(antUlt.media)} en ${MESES[Number(mmUlt) - 1]} de ${Number(ANIO) - 1}` : ''}. Es solo la energía y sin impuestos: la factura suma la potencia contratada, el alquiler del contador, el impuesto eléctrico y el IVA.` },
+  ];
+  const cuerpo = `<p class="fecha">Publicado el 17 de diciembre de 2026 · meses completos de ${rango} de ${anios.join(', ')}</p>
+<p><strong>La luz con tarifa regulada (PVPC) ha sido más cara en ${ANIO}:</strong> de ${rango}, el kWh costó de media <strong>${kwh(medias[ANIO])}</strong> sin impuestos, ${cuanto(medias[ANIO], medias[anios[1]])} que en ${anios[1]} y ${cuanto(medias[ANIO], medias[anios[0]])} que en ${anios[0]}. Pero la subida no fue pareja: el primer semestre fue de ${kwh(mediaDe(primerSemestre))} y el segundo, de ${kwh(mediaDe(segundo))}.</p>
+<h2>Mes a mes, los tres años</h2>
+<p>Precio medio del término de energía del PVPC 2.0TD sin impuestos, en euros por kWh. ${carosAnio.length ? `En ${y(carosAnio)} de ${ANIO} el precio fue el más alto de los tres años.` : ''}</p>
+${tabla(['Mes', ...anios, `${ANIO} frente a ${anios[1]}`], meses.map((mm) => [MESES[Number(mm) - 1][0].toUpperCase() + MESES[Number(mm) - 1].slice(1), ...anios.map((a) => (mes(a, mm) ? kwh(mes(a, mm).media) : '—')), mes(anios[1], mm) ? pct(mes(ANIO, mm).media, mes(anios[1], mm).media) : '—']))}
+${parcial ? `<p>Diciembre de ${ANIO} va, hasta el ${Number(luz.actualizado.slice(8, 10))}, en ${kwh(parcial.media)} por kWh; como el mes no ha terminado, no entra en las medias.</p>` : ''}
+<h2>Por qué importa la hora (y por qué ha cambiado)</h2>
+<p>En ${ANIO} la noche ya no siempre es lo más barato: en ${y(nochesCaras)}, el kWh de 0 a 8 h salió más caro que la media del día, sobre todo porque a mediodía la energía solar baja el precio. Qué hora conviene en cada mes, en el estudio <a href="/informes/hora-mas-barata-luz">¿a qué hora es más barata la luz?</a></p>
+<h2>Cuánto supone en euros</h2>
+${tabla(['Año', `Media de ${rango}`, 'Por cada 100 kWh de energía'], anios.map((a) => [a, `${kwh(medias[a])}/kWh`, c100(medias[a])]))}
+<p>Es solo la energía y sin impuestos. La factura suma el término de potencia y el alquiler del contador, que no dependen de lo que gastes, el impuesto eléctrico y el IVA; el bono social descuenta un porcentaje a quien lo tiene. El precio de cada hora de hoy y de mañana está en ${ext('https://ahorroluz.iaencrudo.es/', 'AhorroLuz')}; cada mes, en los informes de <a href="/informes/luz-noviembre-2026">luz de noviembre</a> y siguientes.</p>
+<h2>Cómo se ha calculado</h2>
+<p>Se usa el término de energía del PVPC 2.0TD (con peajes y cargos) que publica ${ext(luz.url, 'Red Eléctrica de España')} para cada hora, recogido por AhorroLuz. La media de cada mes es la de todas sus horas; la de cada año, la de sus meses ponderada por días, solo con los meses completos de ${rango} para comparar lo mismo en los tres años. Las cifras van sin impuestos porque el IVA y el impuesto eléctrico no tuvieron los mismos tipos en los tres años: con impuestos, la comparación mezclaría el precio de la energía con los cambios fiscales. Límites: es el precio de la tarifa regulada; en el mercado libre cada contrato tiene su precio.</p>
+${faqHtml(preguntas)}`;
+  escribir(`informes/precio-luz-${ANIO}.html`, pagina({ ruta, titulo, h1, descripcion, ogDescripcion: descripcion, tipo: 'Article', cuerpo, ld: [{ ...articulo(h1, `https://iaencrudo.es${ruta}`, descripcion, '2026-12-17'), dateModified: luz.actualizado?.slice(0, 10) ?? '2026-12-17' }, faqLd(preguntas)] }));
+  INFORMES.push({ ruta, h1, grupo: 'Estudios', resumen: `De ${rango}, ${kwh(medias[ANIO])} por kWh sin impuestos: ${cuanto(medias[ANIO], medias[anios[1]])} que en ${anios[1]}.` });
+}
+
 // ---------------------------------------------------------------- Índice
 {
   const descripcion = 'Informes con datos oficiales: gasolina, luz, vivienda, IPC, paro, festivos y elecciones, con tablas por provincia y cómo se calcula cada cifra.';
