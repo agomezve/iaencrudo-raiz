@@ -157,9 +157,10 @@ const bElec = diasElec > 0
 <p>No todos los votos pesan lo mismo: en Teruel sale un diputado por cada 35.451 electores y en Madrid, uno por cada 137.488. Un voto en Teruel pesa 3,9 veces más que uno en Madrid, porque la ley electoral da a cada provincia un mínimo de 2 diputados (1 a Ceuta y Melilla) y reparte el resto según la población.</p>
 <p><a href="https://elecciones.iaencrudo.es/cuanto-vale-tu-voto">Cuánto vale tu voto en tu provincia</a> · <a href="https://elecciones.iaencrudo.es/test-politico">Test político</a> · <a href="https://elecciones.iaencrudo.es/provincias">Candidatos de tu provincia</a></p>
 <p class="fuente">Fuente: censo electoral de 2023 (Ministerio del Interior) y escaños del Real Decreto 806/2026.</p>`
-  : `<p class="cifra"><strong>Elecciones generales del 29 de noviembre</strong></p>
-<p>Resultados por provincia, escaños y pactos posibles en Elecciones al Día.</p>
-<p><a href="https://elecciones.iaencrudo.es/resultados-29n">Resultados del 29-N</a> · <a href="https://elecciones.iaencrudo.es/cuanto-vale-tu-voto">Cuánto vale tu voto</a></p>`;
+  : `<p class="cifra"><strong>PP 132 · PSOE 116 · VOX 52</strong></p>
+<p>Nadie llega a la mayoría absoluta de 176 escaños en las elecciones del 29 de noviembre. PP y VOX suman 184; la participación fue del 79,52 %, 9,1 puntos más que la noche de 2023. ${HOY < '2026-12-23' ? 'Las Cortes se constituyen el 23 de diciembre y después llega la investidura.' : 'Las Cortes se constituyeron el 23 de diciembre; el siguiente paso es la investidura.'}</p>
+<p><a href="https://elecciones.iaencrudo.es/resultados-29n">Resultados por provincia</a> · <a href="https://elecciones.iaencrudo.es/investidura">Cómo será la investidura</a> · <a href="/informes/participacion-29n-provincias">Informe de participación</a></p>
+<p class="fuente">Fuente: escrutinio provisional del Ministerio del Interior (99,97 % escrutado).</p>`;
 
 
 // ---------- Preguntas frecuentes (visibles y en JSON-LD) ----------
@@ -169,6 +170,7 @@ const PREGUNTAS = [
   { q: '¿El precio de la luz que aparece incluye impuestos?', a: 'No. Es el término de energía del PVPC (la tarifa regulada) que publica Red Eléctrica para cada hora, con peajes y cargos pero sin IVA ni impuesto eléctrico. Sirve para saber qué horas son más baratas si tienes la tarifa regulada.' },
   { q: '¿Por qué Canarias, Ceuta y Melilla no entran en la comparación de provincias?', a: 'Porque allí los carburantes no pagan el IVA y los impuestos especiales de la Península, sino el IGIC (Canarias) y el IPSI (Ceuta y Melilla). Compararlos con el resto daría una idea falsa de qué provincia es más barata, así que se muestran aparte.' },
   { q: '¿Los próximos festivos incluyen las fiestas locales?', a: 'No. Son los festivos de la resolución anual del BOE para cada comunidad autónoma. Cada ayuntamiento añade además dos fiestas locales, que puedes consultar para tu capital en <a href="https://vacacionable.iaencrudo.es/">Vacacionable</a>.' },
+  { q: '¿Qué son los informes de IA en Crudo?', a: 'Análisis propios con los datos oficiales que recogen nuestras webs cada día: cuánto ha cambiado la gasolina o la luz cada mes, qué día conviene repostar, a qué hora es más barata la luz, cómo quedan los festivos o cuánto cuesta la vivienda en cada provincia. Cada informe enlaza la fuente oficial y explica cómo se ha calculado cada cifra, con sus límites. Cada mes se publican los nuevos.' },
   { q: '¿Cuánto cuestan las webs de IA en Crudo?', a: 'Nada. Ninguna pide registro ni cobra por usar sus herramientas. Se financian con publicidad y, en las de viajes, con enlaces de afiliado señalados como tales.' },
 ];
 const LD = jsonLd({

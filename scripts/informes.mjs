@@ -547,11 +547,121 @@ ${faqHtml(preguntas)}`;
   }
 }
 
+// ---------------------------------------------------------------- 8. Estudio: ¿qué día de la semana es más barata la gasolina? (se actualiza en cada ejecución)
+{
+  const { PROVINCIAS, slug } = await import(`${REPOSTA}/src/data/lugares.mjs`);
+  const nombreProv = Object.fromEntries(PROVINCIAS.map((p) => [slug(p.nombre), p.nombre]));
+  const DIAS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+  const filas = leerHistorico().trim().split('\n').slice(1).map((l) => { const [fecha, tipo, s, g95, gsa] = l.split(','); return { fecha, tipo, slug: s, g95: Number(g95), gsa: Number(gsa) }; });
+  const dow = (f) => (new Date(`${f}T12:00:00Z`).getUTCDay() + 6) % 7;
+  // Desviación de cada día frente a la media de los 7 días centrados en él (quita la tendencia del mes).
+  // Se descartan las ventanas con un salto de más de 5 céntimos de un día a otro (dato oficial anómalo, como el 1-oct-2026).
+  const analiza = (serie, k) => {
+    const fs = Object.keys(serie).sort();
+    const res = DIAS.map(() => []);
+    for (let i = 3; i < fs.length - 3; i++) {
+      const w = fs.slice(i - 3, i + 4).map((f) => serie[f][k]);
+      if (w.some((v, j) => j && Math.abs(v - w[j - 1]) > 0.05)) continue;
+      res[dow(fs[i])].push((serie[fs[i]][k] - w.reduce((a, x) => a + x, 0) / 7) * 100);
+    }
+    return res.map((v) => ({ media: v.reduce((a, x) => a + x, 0) / v.length, bajo: v.filter((x) => x < 0).length, n: v.length }));
+  };
+  const serieDe = (tipo, sl) => Object.fromEntries(filas.filter((f) => f.tipo === tipo && (!sl || f.slug === sl)).map((f) => [f.fecha, f]));
+  const es = serieDe('es');
+  const fechas = Object.keys(es).sort();
+  const a95 = analiza(es, 'g95'), aGsa = analiza(es, 'gsa');
+  const orden = (a) => a.map((x, i) => ({ ...x, i })).sort((x, y) => x.media - y.media);
+  const o95 = orden(a95), oGsa = orden(aGsa);
+  const mejor = o95[0], peor = o95.at(-1);
+  const difDep = (peor.media - mejor.media) / 100 * 50;
+  const provs = [...new Set(filas.filter((f) => f.tipo === 'provincia').map((f) => f.slug))];
+  const cuenta = DIAS.map(() => 0);
+  for (const sl of provs) { const a = analiza(serieDe('provincia', sl), 'g95'); cuenta[orden(a)[0].i]++; }
+  const ultimo = fechas.at(-1);
+  const hoyProv = filas.filter((f) => f.tipo === 'provincia' && f.fecha === ultimo).sort((a, b) => a.g95 - b.g95);
+  const difProv = (hoyProv.at(-1).g95 - hoyProv[0].g95) * 50;
+  const semanas = Math.round(fechas.length / 7);
+  const ruta = '/informes/dia-mas-barato-gasolina';
+  const h1 = '¿Qué día de la semana es más barata la gasolina?';
+  const titulo = `Qué día es más barata la gasolina: el ${DIAS[mejor.i]}`;
+  const descripcion = `Con ${fechas.length} días de precios oficiales, el ${DIAS[mejor.i]} es el día más barato para repostar, pero solo ahorras ${nf(difDep, 2)} € por depósito. Lo que de verdad cuenta.`;
+  const preguntas = [
+    { q: '¿Qué día es más barato echar gasolina?', a: `Con los precios oficiales de cada mañana desde el ${fechaLarga(fechas[0])} de ${fechas[0].slice(0, 4)}, el ${DIAS[mejor.i]}: la gasolina 95 está de media ${nf(Math.abs(mejor.media), 2)} céntimos por debajo de la media de su semana. Es el día más barato en ${cuenta[mejor.i]} de las ${provs.length} provincias.` },
+    { q: '¿Cuánto se ahorra repostando el día más barato?', a: `Poco: entre el ${DIAS[mejor.i]} y el ${DIAS[peor.i]} hay unos ${nf(peor.media - mejor.media, 2)} céntimos por litro, ${nf(difDep, 2)} € en un depósito de 50 litros. Elegir bien la gasolinera ahorra mucho más.` },
+    { q: '¿Es verdad que los lunes la gasolina es más barata?', a: `Con nuestros datos, no: el lunes la gasolina 95 está ${a95[0].media >= 0 ? `${nf(a95[0].media, 2)} céntimos por encima` : `${nf(-a95[0].media, 2)} céntimos por debajo`} de la media de su semana. Los precios de los lunes son los que usa la Unión Europea para su boletín semanal, y por eso a veces se dice que las gasolineras los bajan ese día.` },
+  ];
+  const cuerpo = `<p class="fecha">Publicado el 17 de diciembre de 2026 · actualizado con datos hasta el ${fechaLarga(ultimo)} de ${ultimo.slice(0, 4)} (${fechas.length} días)</p>
+<p><strong>El día más barato para echar gasolina es el ${DIAS[mejor.i]}, pero la diferencia es tan pequeña que casi no importa:</strong> ${nf(peor.media - mejor.media, 2)} céntimos por litro frente al día más caro (el ${DIAS[peor.i]}), unos ${nf(difDep, 2)} € en un depósito de 50 litros. En cambio, entre la provincia más barata y la más cara hay hoy ${nf(difProv, 2)} € por depósito, y dentro de una misma ciudad la diferencia entre gasolineras suele ser todavía mayor.</p>
+<h2>El resultado, día a día</h2>
+<p>Cada cifra es cuánto se separa, de media, el precio de ese día de la media de los 7 días que lo rodean. Así no cuenta si el precio general estaba subiendo o bajando esas semanas. Negativo = más barato que su semana.</p>
+${tabla(['Día', 'Gasolina 95', 'Semanas por debajo de su media', 'Diésel', 'Provincias donde es el día más barato (gasolina 95)'], DIAS.map((d, i) => [d[0].toUpperCase() + d.slice(1), `${a95[i].media < 0 ? '−' : '+'}${nf(Math.abs(a95[i].media), 2)} cént.`, `${a95[i].bajo} de ${a95[i].n}`, `${aGsa[i].media < 0 ? '−' : '+'}${nf(Math.abs(aGsa[i].media), 2)} cént.`, String(cuenta[i])]))}
+<p>El ${DIAS[mejor.i]} salió por debajo de la media de su semana en ${mejor.bajo} de ${mejor.n} semanas, y es el día más barato en ${cuenta[mejor.i]} de las ${provs.length} provincias, así que no es casualidad de una semana concreta. En el diésel pasa algo parecido: el más barato es el ${DIAS[oGsa[0].i]} y el más caro, el ${DIAS[oGsa.at(-1).i]}, con ${nf(oGsa.at(-1).media - oGsa[0].media, 2)} céntimos de diferencia.</p>
+<h2>Entonces, ¿qué ahorra de verdad?</h2>
+${tabla(['Qué haces', 'Ahorro en 50 litros de gasolina 95'], [
+  [`Repostar el ${DIAS[mejor.i]} en vez del ${DIAS[peor.i]}`, `${nf(difDep, 2)} €`],
+  [`Repostar en ${nombreProv[hoyProv[0].slug] ?? hoyProv[0].slug} en vez de en ${nombreProv[hoyProv.at(-1).slug] ?? hoyProv.at(-1).slug} (media de la provincia, ${fechaLarga(ultimo)})`, `${nf(difProv, 2)} €`],
+])}
+<p>La diferencia entre gasolineras de una misma ciudad la puedes ver con su dirección y su precio de hoy en ${ext('https://repostabarato.iaencrudo.es/', 'RepostaBarato')}. Cómo ha cambiado el precio mes a mes, en los informes de <a href="/informes/gasolina-noviembre-2026">gasolina de noviembre</a> y siguientes.</p>
+<h2>Cómo se ha calculado</h2>
+<p>Cada mañana, RepostaBarato guarda la media de los precios de todas las gasolineras de España y de cada provincia que publica el ${ext('https://geoportalgasolineras.es/', 'Ministerio para la Transición Ecológica')}. Para cada día se calcula la diferencia con la media de los 7 días centrados en él (3 antes y 3 después) y se hace la media por día de la semana. Se descartan las semanas con un salto de más de 5 céntimos de un día para otro, como la bajada de 11 céntimos del 1 de octubre de 2026 en el dato oficial, que no tiene explicación conocida.</p>
+<p>Límites: son precios de primera hora de la mañana, así que no recogen cambios a lo largo del día; es una media por gasolinera, no por litro vendido; y con ${semanas} semanas de datos el resultado puede cambiar. Esta página se actualiza con los datos nuevos.</p>
+${faqHtml(preguntas)}`;
+  escribir('informes/dia-mas-barato-gasolina.html', pagina({ ruta, titulo, h1, descripcion, ogDescripcion: descripcion, tipo: 'Article', cuerpo, ld: [{ ...articulo(h1, `https://iaencrudo.es${ruta}`, descripcion, '2026-12-17'), dateModified: ultimo }, faqLd(preguntas)] }));
+  INFORMES.push({ ruta, h1, grupo: 'Estudios', resumen: `El ${DIAS[mejor.i]} es el más barato en ${cuenta[mejor.i]} de ${provs.length} provincias, pero solo ahorra ${nf(difDep, 2)} € por depósito. Lo que de verdad cuenta.` });
+}
+
+// ---------------------------------------------------------------- 9. Estudio: ¿a qué hora es más barata la luz? (36 meses)
+{
+  const luz = JSON.parse(readFileSync(`${AHORRO}/src/data/luz-mensual.json`, 'utf8'));
+  const IMP = 1.0511269632 * 1.21;
+  const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const nom = (m) => `${MESES[Number(m.slice(5)) - 1]} de ${m.slice(0, 4)}`;
+  const hora = (h) => `${String(h).padStart(2, '0')}:00`;
+  const ms = luz.meses.filter((m) => m.completo);
+  const porMes = MESES.map((_, i) => ms.filter((m) => Number(m.mes.slice(5)) === i + 1));
+  // Hora que más veces salió; si empatan, la del año más reciente.
+  const moda = (arr) => { const c = {}; arr.forEach((x) => (c[x] = (c[x] ?? 0) + 1)); const max = Math.max(...Object.values(c)); return [...arr].reverse().find((x) => c[x] === max); };
+  const resumen = porMes.map((v, i) => ({ mes: MESES[i], barata: moda(v.map((m) => m.horaBarata)), cara: moda(v.map((m) => m.horaCara)), n: v.length, noche: v.reduce((a, m) => a + m.noche, 0) / v.length, tarde: v.reduce((a, m) => a + m.tarde, 0) / v.length }));
+  const deMadrugada = resumen.filter((r) => r.barata < 8).map((r) => r.mes);
+  const aMediodia = resumen.filter((r) => r.barata >= 12 && r.barata <= 16).map((r) => r.mes);
+  const ult = ms.at(-1);
+  const ahorroLav = (ult.tarde - ult.noche) * IMP; // €/kWh
+  const y = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} y ${a.at(-1)}` : a[0]);
+  const ruta = '/informes/hora-mas-barata-luz';
+  const h1 = '¿A qué hora es más barata la luz? Depende del mes';
+  const titulo = `Hora más barata de la luz: ${ms.length} meses de datos del PVPC`;
+  const descripcion = `En ${y(deMadrugada)} la hora más barata del PVPC suele ser de madrugada; el resto del año, a mediodía, por la solar. ${ms.length} meses de precios de REE.`;
+  const preguntas = [
+    { q: '¿Cuál es la hora más barata de la luz?', a: `Depende del mes. Con ${ms.length} meses de precios del PVPC, en ${y(deMadrugada)} suele ser de madrugada (sobre las ${hora(resumen.find((r) => r.barata < 8).barata)}), y de ${aMediodia[0]} a ${aMediodia.at(-1)}, a mediodía (sobre las 14:00 o 15:00), cuando más producen las placas solares.` },
+    { q: '¿Y la hora más cara?', a: `Casi siempre por la tarde-noche, entre las ${hora(Math.min(...resumen.map((r) => r.cara)))} y las ${hora(Math.max(...resumen.map((r) => r.cara)))}, cuando se pone el sol y sube el consumo.` },
+    { q: '¿Cuánto ahorro si pongo la lavadora de noche?', a: `En ${nom(ult.mes)}, el kWh de las horas de 0 a 8 costó de media ${nf(ult.noche * IMP, 4)} € con impuestos y el de 18 a 22, ${nf(ult.tarde * IMP, 4)} €. Una lavadora de 1 kWh ahorra unos ${nf(ahorroLav * 100, 0)} céntimos por lavado; unos ${nf(ahorroLav * 200, 0)} € al año con 200 lavados. Solo si tienes el PVPC: en el mercado libre con precio fijo, la hora no cambia nada.` },
+  ];
+  const cuerpo = `<p class="fecha">Publicado el 17 de diciembre de 2026 · ${ms.length} meses completos, de ${nom(ms[0].mes)} a ${nom(ult.mes)}</p>
+<p><strong>La hora más barata de la luz no es siempre la misma:</strong> con los precios del PVPC de Red Eléctrica de los últimos ${ms.length} meses, en ${y(deMadrugada)} lo más barato suele ser la madrugada, y el resto del año, el mediodía, porque las placas solares inundan el mercado de energía barata. La hora más cara casi no cambia: la tarde-noche, entre las 18:00 y las 21:00.</p>
+<h2>La hora más barata y la más cara, mes a mes</h2>
+<p>Para cada mes del año, la hora que más veces fue la más barata (y la más cara) en los ${Math.min(...resumen.map((r) => r.n))}–${Math.max(...resumen.map((r) => r.n))} años con datos, y la media de las horas de noche (0 a 8) y de tarde (18 a 22), con impuestos.</p>
+${tabla(['Mes', 'Hora más barata', 'Hora más cara', 'Noche (0–8 h)', 'Tarde (18–22 h)'], resumen.map((r) => [r.mes[0].toUpperCase() + r.mes.slice(1), hora(r.barata), hora(r.cara), `${nf(r.noche * IMP, 4)} €/kWh`, `${nf(r.tarde * IMP, 4)} €/kWh`]))}
+<h2>Los ${ms.length} meses, uno a uno</h2>
+${tabla(['Mes', 'Media con impuestos', 'Hora más barata', 'Hora más cara'], [...ms].reverse().map((m) => [nom(m.mes), `${nf(m.media * IMP, 4)} €/kWh`, hora(m.horaBarata), hora(m.horaCara)]))}
+<h2>Qué hacer con esto</h2>
+<ul>
+<li><strong>De marzo a noviembre:</strong> lavadora, lavavajillas, horno o cargar el coche, a primera hora de la tarde (13:00–16:00). Es cuando más baja el precio, y también lo más cómodo.</li>
+<li><strong>De diciembre a febrero:</strong> la madrugada vuelve a ganar. Si tu lavadora tiene inicio diferido, prográmala para las 3:00 o las 4:00.</li>
+<li><strong>Todo el año:</strong> evita la franja de 19:00 a 21:00 para lo que gaste mucho.</li>
+</ul>
+<p>Esto solo vale si tienes la tarifa regulada (PVPC). El precio de cada hora de hoy y de mañana está en ${ext('https://ahorroluz.iaencrudo.es/', 'AhorroLuz')}, y el resumen de cada mes, en los informes de <a href="/informes/luz-noviembre-2026">luz de noviembre</a> y siguientes.</p>
+<h2>Cómo se ha calculado</h2>
+<p>Se usa el término de energía del PVPC 2.0TD (con peajes y cargos) que publica ${ext(luz.url, 'Red Eléctrica de España')} para cada hora. Para cada mes se busca la hora con el precio medio más bajo y la más alta; para cada mes del año se da la hora que más veces salió. «Con impuestos» suma el Impuesto Especial sobre la Electricidad (5,11269632 %) y el IVA del 21 %. No incluye el término de potencia ni el alquiler del contador.</p>
+${faqHtml(preguntas)}`;
+  escribir('informes/hora-mas-barata-luz.html', pagina({ ruta, titulo, h1, descripcion, ogDescripcion: descripcion, tipo: 'Article', cuerpo, ld: [{ ...articulo(h1, `https://iaencrudo.es${ruta}`, descripcion, '2026-12-17'), dateModified: luz.actualizado?.slice(0, 10) ?? '2026-12-17' }, faqLd(preguntas)] }));
+  INFORMES.push({ ruta, h1, grupo: 'Estudios', resumen: `De madrugada en ${y(deMadrugada)}; a mediodía el resto del año. ${ms.length} meses de precios del PVPC.` });
+}
+
 // ---------------------------------------------------------------- Índice
 {
   const descripcion = 'Informes con datos oficiales: gasolina, luz, vivienda, IPC, paro, festivos y elecciones, con tablas por provincia y cómo se calcula cada cifra.';
   const MESN = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-  const clave = (g) => { const [mes, , anio] = g.toLowerCase().split(' '); return `${anio}-${String(MESN.indexOf(mes) + 1).padStart(2, '0')}`; };
+  const clave = (g) => { if (g === 'Estudios') return '9999'; const [mes, , anio] = g.toLowerCase().split(' '); return `${anio}-${String(MESN.indexOf(mes) + 1).padStart(2, '0')}`; };
   const grupos = [...new Set(INFORMES.map((i) => i.grupo ?? 'Noviembre de 2026'))].sort((a, b) => clave(b).localeCompare(clave(a)));
   const cuerpo = `<p>Cada mes resumimos lo que dicen los datos oficiales que recogen nuestras webs: qué ha pasado con el precio de la gasolina, de la luz y de la vivienda, cómo quedan los festivos y otros datos que afectan al bolsillo. Cada informe lleva tablas por provincia o comunidad, la fuente oficial enlazada y la explicación de cómo se calcula cada cifra, con sus límites.</p>
 <p>No son noticias copiadas: las cifras se calculan con los datos que nuestras webs descargan cada día de los organismos públicos (el Ministerio para la Transición Ecológica, Red Eléctrica, el BOE, el Ministerio de Vivienda, el INE, el SEPE y el Ministerio del Interior). Si encuentras un error, escríbenos desde <a href="/contacto">contacto</a> y lo corregimos indicando la fecha.</p>

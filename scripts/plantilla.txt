@@ -62,8 +62,8 @@ footer a{color:var(--sub)}
 {{BARRA}}
 <header>
 <h1>Precio de la gasolina, la luz y los festivos de hoy</h1>
-<p class="lema"><strong>IA en Crudo:</strong> webs gratuitas para ahorrar y decidir mejor.</p>
-<p class="lead">En IA en Crudo hacemos herramientas útiles con datos oficiales: dónde repostar más barato, cuánto pagas de luz, qué piso puedes permitirte, qué días pedir de vacaciones o a quién votar. Todas son gratuitas y no piden registro.</p>
+<p class="lema"><strong>IA en Crudo:</strong> datos oficiales del bolsillo, explicados y con herramientas gratuitas.</p>
+<p class="lead">En IA en Crudo recogemos cada día los datos oficiales que afectan a tu bolsillo (precios de las gasolineras, de la luz, de la vivienda, festivos del BOE, IPC y paro) y los convertimos en informes propios y en herramientas gratuitas: dónde repostar más barato, a qué hora poner la lavadora, qué piso puedes permitirte o qué días pedir de vacaciones. Sin registro y con la fuente de cada cifra.</p>
 </header>
 
 <main>
@@ -89,11 +89,17 @@ footer a{color:var(--sub)}
 </div>
 
 <h2 class="seccion">Informes con datos oficiales</h2>
-<p>Análisis propios con tablas por provincia o comunidad, calculados con los datos que recogen nuestras webs:</p>
+<p>Análisis propios, con tablas por provincia o comunidad, calculados con los datos que recogen nuestras webs. Cada uno explica de dónde sale cada cifra.</p>
+<h3>Estudios</h3>
 <ul>
+<li><a href="/informes/dia-mas-barato-gasolina">¿Qué día de la semana es más barata la gasolina?</a> El viernes, en 47 de 52 provincias, pero solo ahorra 25 céntimos por depósito.</li>
+<li><a href="/informes/hora-mas-barata-luz">¿A qué hora es más barata la luz?</a> De madrugada en invierno y a mediodía el resto del año, con 35 meses de datos.</li>
 <li><a href="/informes/bolsillo-por-comunidad-noviembre-2026">El bolsillo en cada comunidad</a>: inflación, gasolina, vivienda, alquiler y paro de las 19, en una tabla.</li>
 <li><a href="/informes/festivos-2027-comunidades">Festivos de 2027: qué comunidad libra más días</a>, con 22 días de vacaciones.</li>
 <li><a href="/informes/vivienda-provincias-2026">Cuánto cuesta una vivienda en cada provincia</a> y dónde ha subido más.</li>
+</ul>
+<h3>Cada mes</h3>
+<ul>
 <li><a href="/informes/gasolina-noviembre-2026">La gasolina y el diésel en noviembre de 2026</a>.</li>
 <li><a href="/informes/luz-noviembre-2026">El precio de la luz en noviembre de 2026</a>.</li>
 <li><a href="/informes/participacion-29n-provincias">La participación del 29-N, provincia a provincia</a>.</li>
@@ -140,15 +146,15 @@ footer a{color:var(--sub)}
 <article class="card">
 <h2>ViajaChollo</h2>
 <p>Vuelos y alojamiento baratos comparando buscadores, presupuesto del viaje y trucos para ahorrar.</p>
-<ul><li>Calculadora de presupuesto de viaje</li><li>Precios vigilados para el Black Friday</li></ul>
+<ul><li>Calculadora de presupuesto de viaje</li><li>Booking o Airbnb, equipaje y trucos para volar barato</li></ul>
 <a class="ir" href="https://viajachollo.iaencrudo.es/">Buscar chollos →</a>
 </article>
 
 <article class="card">
 <h2>Elecciones al Día</h2>
-<p>Todo para votar en las elecciones generales del 29 de noviembre de 2026, sin ruido.</p>
-<ul><li>Candidatos de tu provincia según el BOE y propuestas con fuente</li><li>Test político, pactos, D'Hondt y voto por correo</li></ul>
-<a class="ir" href="https://elecciones.iaencrudo.es/">Preparar mi voto →</a>
+<p>Resultados de las elecciones generales del 29 de noviembre de 2026, provincia a provincia, y lo que viene después.</p>
+<ul><li>Escaños, votos y diputados electos de tu provincia</li><li>Pactos posibles, investidura y propuestas con fuente</li></ul>
+<a class="ir" href="https://elecciones.iaencrudo.es/">Ver los resultados →</a>
 </article>
 </div>
 
