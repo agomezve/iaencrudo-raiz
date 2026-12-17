@@ -13,7 +13,14 @@ import { execSync } from 'node:child_process';
 import { pagina, faqHtml, faqLd, esc } from './comun.mjs';
 
 const RAIZ = new URL('..', import.meta.url);
+// Informes cerrados: ya publicados, no se rehacen (los datos de origen pueden cambiar después). Para rehacer uno, bórralo de aquí.
+const CERRADOS = {
+  'informes/gasolina-noviembre-2026.html': 'La gasolina 95 bajó 23,2 céntimos (de 1,724 € a 1,492 €) y el diésel 17,3. Provincias más baratas y más caras.',
+  'informes/luz-noviembre-2026.html': 'PVPC medio de 0,2682 €/kWh con impuestos, un 56 % más que hace un año. Horas y días más baratos.',
+  'informes/participacion-29n-provincias.html': 'Participación del 79,52 %, 9,1 puntos más que la noche de 2023. Ranking de las 52 provincias.',
+};
 const escribir = (archivo, html) => {
+  if (CERRADOS[archivo]) return;
   const url = new URL(archivo, RAIZ);
   mkdirSync(new URL('.', url), { recursive: true });
   writeFileSync(url, html);
@@ -22,6 +29,8 @@ const H = homedir();
 const REPOSTA = process.env.REPOSTA ?? `${H}/Desktop/repostabarato`;
 const AHORRO = process.env.AHORRO ?? `${H}/Desktop/webs/ahorro-web`;
 const ELECCIONES = process.env.ELECCIONES ?? `${H}/Desktop/webs/elecciones-web`;
+const VACACIONABLE = process.env.VACACIONABLE ?? `${H}/Desktop/webs/puentes-web`;
+const VIVIENDA = process.env.VIVIENDA ?? `${H}/Desktop/webs/vivienda-web`;
 // El histórico se lee de origin/main de RepostaBarato (el workflow diario lo actualiza allí, no en la copia local).
 const HISTORICO = process.env.HISTORICO;
 const leerHistorico = () => HISTORICO ? readFileSync(HISTORICO, 'utf8')
@@ -224,13 +233,129 @@ ${faqHtml(preguntas)}`;
   INFORMES.push({ ruta, h1, resumen: `Participación del ${nf(total, 2)} %, ${nf(total - p23.espana, 1)} puntos más que la noche de 2023. Ranking de las 52 provincias.` });
 }
 
+// ---------------------------------------------------------------- 4. Festivos de 2027 por comunidad
+// Se calcula con la misma librería que usa Vacacionable (src/lib/festivos.ts), cargada con scripts/ts-hooks.mjs.
+{
+  await import('./ts-hooks.mjs');
+  const F = await import(`${VACACIONABLE}/src/lib/festivos.ts`);
+  const PUB = '17 de diciembre de 2026';
+  const comunes = new Set(F.festivosComunes(2027).map((f) => f.fecha));
+  const filas = F.COMUNIDADES.map((c) => {
+    const lista = F.festivos(c.slug, 2027);
+    const r = F.resumenFestivos(lista);
+    const plan = F.optimizar(F.calendario(2027, lista), 22);
+    const propios = lista.filter((f) => !comunes.has(f.fecha));
+    return { slug: c.slug, nombre: c.nombre, total: lista.length, enLaborable: lista.length - r.enFinde.length, enFinde: r.enFinde.length,
+      laborables: F.laborables(2027, lista).total, puentes: F.puentes(2027, lista).filter((x) => x.gratis || x.opciones.length).length, libres: plan.libres, propios };
+  });
+  const porLibres = [...filas].sort((a, b) => b.libres - a.libres || a.laborables - b.laborables);
+  const maxL = porLibres[0].libres, minL = porLibres.at(-1).libres;
+  const conMax = porLibres.filter((f) => f.libres === maxL).map((f) => f.nombre);
+  const conMin = porLibres.filter((f) => f.libres === minL).map((f) => f.nombre);
+  const lab = [...filas].sort((a, b) => a.laborables - b.laborables);
+  const juevesSanto = filas.filter((f) => f.propios.some((p) => p.fecha === '2027-03-25')).length;
+  const lunesPascua = filas.filter((f) => f.propios.some((p) => p.fecha === '2027-03-29')).map((f) => f.nombre);
+  const lunes16 = filas.filter((f) => f.propios.some((p) => p.fecha === '2027-08-16')).map((f) => f.nombre);
+  const lista = (a) => a.length > 1 ? `${a.slice(0, -1).join(', ')} y ${a.at(-1)}` : a[0];
+  const enFindeComunes = F.resumenFestivos(F.festivosComunes(2027)).enFinde.map((f) => `${f.nombre} (${F.fmtCorto(f.fecha)})`);
+  const ruta = '/informes/festivos-2027-comunidades';
+  const h1 = 'Festivos de 2027: qué comunidad libra más días';
+  const titulo = `Festivos 2027 por comunidad: de ${minL} a ${maxL} días libres`;
+  const descripcion = `Festivos de 2027 en las 19 comunidades (BOE): días laborables, festivos en fin de semana, puentes y cuántos días libras con 22 de vacaciones.`;
+  const preguntas = [
+    { q: '¿Qué comunidad tiene más días libres en 2027?', a: `Si se reparten bien 22 días de vacaciones alrededor de los festivos, ${lista(conMax)} ${conMax.length > 1 ? 'llegan' : 'llega'} a ${maxL} días libres seguidos o en bloques, contando fines de semana. En ${lista(conMin)} salen ${minL}. Son los festivos del BOE, sin las dos fiestas locales de cada municipio.` },
+    { q: '¿Cuántos días laborables hay en 2027?', a: `Entre ${lab[0].laborables} y ${lab.at(-1).laborables} días de lunes a viernes, según la comunidad, antes de restar las dos fiestas locales de cada municipio (que dejan entre ${lab[0].laborables - 2} y ${lab.at(-1).laborables - 2}).` },
+    { q: '¿Qué festivos de 2027 caen en fin de semana en toda España?', a: `${lista(enFindeComunes)}. Algunas comunidades trasladan algún festivo al lunes; por eso no todas tienen los mismos.` },
+  ];
+  const cuerpo = `<p class="fecha">Publicado el ${PUB} · festivos de la resolución del BOE ${esc(F.FUENTE_BOE[2027].id)}</p>
+<p><strong>Con los mismos 22 días de vacaciones, en 2027 no se libra lo mismo en todas las comunidades:</strong> según dónde caigan sus festivos, el mejor reparto da ${maxL} días libres en ${lista(conMax)} y ${minL} en ${lista(conMin)}, contando fines de semana. Todas tienen 12 festivos en el BOE (Canarias, 11 más la fiesta de cada isla), pero no todos caen en día laborable ni todos dejan puente.</p>
+
+<h2>Las 19 comunidades y ciudades autónomas</h2>
+${tabla(['Comunidad', 'Festivos en laborable', 'En fin de semana', 'Días laborables', 'Puentes', 'Días libres con 22 de vacaciones'], porLibres.map((f) => [`<a href="https://vacacionable.iaencrudo.es/calendario-laboral-2027/${f.slug}">${esc(f.nombre)}</a>`, f.enLaborable, f.enFinde, f.laborables, f.puentes, f.libres]))}
+<p>«Días laborables» son los de lunes a viernes que no son festivo autonómico ni nacional: hay que restar las dos fiestas locales de cada municipio. «Puentes» cuenta los festivos (o grupos de festivos cercanos, como Jueves y Viernes Santo) que dan un fin de semana de tres días o más sin pedir nada, o que compensan pidiendo hasta cuatro días: cada día pedido añade al menos dos libres. «Días libres con 22 de vacaciones» es el mejor reparto que encuentra el calculador de Vacacionable: los días pedidos más los fines de semana y festivos que quedan pegados a ellos.</p>
+
+<h2>Lo que cambia de una comunidad a otra</h2>
+<p>Los festivos comunes a toda España en 2027 son los mismos para todos, pero cada comunidad elige otros tres. El <strong>Jueves Santo (25 de marzo)</strong> es festivo en ${juevesSanto} de las 19; el <strong>Lunes de Pascua (29 de marzo)</strong>, en ${lista(lunesPascua)}. Como el 15 de agosto cae en domingo, ${lista(lunes16)} ${lunes16.length > 1 ? 'pasan' : 'pasa'} la fiesta al <strong>lunes 16 de agosto</strong>, lo que da un fin de semana de tres días en pleno verano.</p>
+<p>La comunidad con menos días laborables es ${lab[0].nombre} (${lab[0].laborables}) y la que más, ${lab.at(-1).nombre} (${lab.at(-1).laborables}). La diferencia sale de cuántos festivos caen en sábado o domingo: en ${lista(filas.filter((f) => f.enFinde === 3).map((f) => f.nombre))} son tres; en el resto, dos.</p>
+
+<h2>Los festivos propios de cada comunidad</h2>
+${tabla(['Comunidad', 'Festivos que no son comunes a toda España'], filas.map((f) => [esc(f.nombre), esc(f.propios.map((p) => `${p.nombre} (${F.fmtCorto(p.fecha)})`).join(' · '))]))}
+<p>El calendario completo de tu comunidad, con las fiestas locales de tu ciudad, en PDF y para añadir al móvil, está en ${ext('https://vacacionable.iaencrudo.es/calendario-laboral-2027', 'el calendario laboral 2027 de Vacacionable')}. Para repartir tus días, usa ${ext('https://vacacionable.iaencrudo.es/vacaciones', 'el calculador de vacaciones')}.</p>
+
+<h2>Cómo se ha calculado</h2>
+<p>Los festivos son los de la resolución de la Dirección General de Trabajo publicada en el ${ext(F.FUENTE_BOE[2027].url, 'Boletín Oficial del Estado')}, con los traslados que decide cada comunidad. Se cuentan las jornadas de lunes a viernes. No se incluyen las dos fiestas locales de cada municipio, porque cambian de un pueblo a otro, ni los convenios que dan días extra (24 y 31 de diciembre, por ejemplo). El reparto de vacaciones busca, con 22 días laborables, la combinación que deja más días libres seguidos alrededor de festivos; en la práctica depende de lo que acepte tu empresa.</p>
+${faqHtml(preguntas)}`;
+  escribir('informes/festivos-2027-comunidades.html', pagina({
+    ruta, titulo, h1, descripcion, ogDescripcion: descripcion, tipo: 'Article', cuerpo,
+    ld: [articulo(h1, `https://iaencrudo.es${ruta}`, descripcion, '2026-12-17'), faqLd(preguntas)],
+  }));
+  INFORMES.push({ ruta, h1, grupo: 'Diciembre de 2026', resumen: `Con 22 días de vacaciones, de ${minL} a ${maxL} días libres según la comunidad. Días laborables, puentes y festivos propios de las 19.` });
+}
+
+// ---------------------------------------------------------------- 5. Vivienda por provincia
+{
+  const V = (f) => JSON.parse(readFileSync(`${VIVIENDA}/src/data/${f}`, 'utf8'));
+  const provs = V('provincias.json').filter((p) => p.compra?.m2);
+  const fu = V('fuentes.json');
+  const PUB = '17 de diciembre de 2026';
+  const nac = fu.compra.nacional;
+  const T = fu.compra.ultimoTrimestre;
+  const T1 = `${Number(T.slice(0, 4)) - 1}${T.slice(4)}`;
+  const trim = (t) => `${t.slice(-1)}.º trimestre de ${t.slice(0, 4)}`;
+  const eu = (n) => `${nf(n, 0)} €`;
+  const caras = [...provs].sort((a, b) => b.compra.m2 - a.compra.m2);
+  const suben = [...provs].sort((a, b) => b.compra.variacionAnual - a.compra.variacionAnual);
+  const bajan = provs.filter((p) => p.compra.variacionAnual < 0);
+  const m2piso = 80;
+  const alq = provs.filter((p) => p.alquiler?.mes);
+  const caroAlq = [...alq].sort((a, b) => b.alquiler.mes - a.alquiler.mes);
+  const ruta = '/informes/vivienda-provincias-2026';
+  const h1 = 'Cuánto cuesta una vivienda en cada provincia';
+  const titulo = `Precio de la vivienda por provincia: +${nf(nac.variacionAnual, 1)} % en un año`;
+  const descripcion = `El valor tasado de la vivienda subió un ${nf(nac.variacionAnual, 1)} % en un año, hasta ${eu(nac.m2)} el m² (Ministerio de Vivienda). Ranking de las 52 provincias.`;
+  const preguntas = [
+    { q: '¿Cuánto ha subido la vivienda en el último año?', a: `El valor tasado medio de la vivienda libre en España pasó de ${eu(nac.serie[T1])} a ${eu(nac.m2)} el metro cuadrado entre el ${trim(T1)} y el ${trim(T)}: un ${nf(nac.variacionAnual, 1)} % más, según el Ministerio de Vivienda y Agenda Urbana.` },
+    { q: '¿Dónde es más cara la vivienda?', a: `En ${caras[0].nombre} (${eu(caras[0].compra.m2)} el m²), ${caras[1].nombre} (${eu(caras[1].compra.m2)}) y ${caras[2].nombre} (${eu(caras[2].compra.m2)}). La más barata es ${caras.at(-1).nombre}, con ${eu(caras.at(-1).compra.m2)}.` },
+    { q: '¿Qué es el valor tasado?', a: 'Es lo que dicen las tasaciones que se hacen para conceder hipotecas, no el precio que se pide en los anuncios ni el de la escritura. Suele quedar algo por debajo de los precios de los portales.' },
+  ];
+  const cuerpo = `<p class="fecha">Publicado el ${PUB} · valor tasado del ${trim(T)} y alquiler de ${esc(fu.alquiler.periodo)}</p>
+<p><strong>Comprar una vivienda en España cuesta de media ${eu(nac.m2)} el metro cuadrado</strong>, un ${nf(nac.variacionAnual, 1)} % más que un año antes, según el valor tasado que publica el Ministerio de Vivienda y Agenda Urbana para el ${trim(T)}. Un piso de ${m2piso} m² sale por unos ${eu(nac.m2 * m2piso)}, frente a ${eu(nac.serie[T1] * m2piso)} hace un año: ${eu((nac.m2 - nac.serie[T1]) * m2piso)} más.</p>
+
+<h2>Dónde es más cara y dónde más barata</h2>
+${tabla(['', 'Provincia', '€/m²', `Piso de ${m2piso} m²`, 'En un año'], [0, 1, 2, 3, 4].map((i) => [`${i + 1}.ª más cara`, esc(caras[i].nombre), eu(caras[i].compra.m2), eu(caras[i].compra.m2 * m2piso), `${caras[i].compra.variacionAnual >= 0 ? '+' : '−'}${nf(Math.abs(caras[i].compra.variacionAnual), 1)} %`]).concat([0, 1, 2, 3, 4].map((i) => { const p = caras.at(-1 - i); return [`${i + 1}.ª más barata`, esc(p.nombre), eu(p.compra.m2), eu(p.compra.m2 * m2piso), `${p.compra.variacionAnual >= 0 ? '+' : '−'}${nf(Math.abs(p.compra.variacionAnual), 1)} %`]; })))}
+<p>Entre la provincia más cara y la más barata, el mismo piso de ${m2piso} m² cuesta ${eu((caras[0].compra.m2 - caras.at(-1).compra.m2) * m2piso)} más: ${nf(caras[0].compra.m2 / caras.at(-1).compra.m2, 1)} veces lo que cuesta en ${caras.at(-1).nombre}.</p>
+
+<h2>Dónde más ha subido</h2>
+<p>La vivienda subió en ${provs.length - bajan.length} de las ${provs.length} provincias. Donde más, en ${suben[0].nombre} (+${nf(suben[0].compra.variacionAnual, 1)} %), ${suben[1].nombre} (+${nf(suben[1].compra.variacionAnual, 1)} %) y ${suben[2].nombre} (+${nf(suben[2].compra.variacionAnual, 1)} %).${bajan.length ? ` Bajó en ${bajan.map((p) => `${p.nombre} (−${nf(Math.abs(p.compra.variacionAnual), 1)} %)`).join(', ')}.` : ''} Donde menos subió fue ${suben.at(-1).nombre} (${suben.at(-1).compra.variacionAnual >= 0 ? '+' : '−'}${nf(Math.abs(suben.at(-1).compra.variacionAnual), 1)} %).</p>
+
+<h2>El alquiler</h2>
+<p>Los contratos de alquiler de pisos declarados a Hacienda en ${esc(fu.alquiler.periodo)} (la última estadística oficial, el SERPAVI) tenían una renta mediana más alta en ${caroAlq[0].nombre} (${eu(caroAlq[0].alquiler.mes)} al mes), ${caroAlq[1].nombre} (${eu(caroAlq[1].alquiler.mes)}) y ${caroAlq[2].nombre} (${eu(caroAlq[2].alquiler.mes)}), y más baja en ${caroAlq.at(-1).nombre} (${eu(caroAlq.at(-1).alquiler.mes)}). Incluye contratos firmados años atrás, así que queda por debajo de lo que se pide hoy en los anuncios de un piso nuevo.</p>
+
+<h2>Las 52 provincias</h2>
+${tabla(['Provincia', 'Compra €/m²', 'En un año', 'Alquiler mediano al mes'], caras.map((p) => [esc(p.nombre), eu(p.compra.m2), `${p.compra.variacionAnual >= 0 ? '+' : '−'}${nf(Math.abs(p.compra.variacionAnual), 1)} %`, p.alquiler?.mes ? eu(p.alquiler.mes) : '—']))}
+<p>Los precios de tu municipio, la calculadora de hipoteca y si te llega el sueldo están en ${ext('https://viviendaclara.iaencrudo.es/precios', 'ViviendaClara')}.</p>
+
+<h2>Cómo se ha calculado</h2>
+<p>La compra es el valor tasado medio de la vivienda libre por metro cuadrado de cada provincia que publica trimestralmente el ${ext(fu.compra.url, 'Ministerio de Vivienda y Agenda Urbana')}, y la variación compara con el mismo trimestre del año anterior. El alquiler es la mediana de la renta mensual de los contratos de pisos del ${ext(fu.alquiler.url, 'SERPAVI')}, que elabora el Ministerio con las declaraciones de Hacienda; se basa en las declaraciones de la renta, así que no recoge los contratos que no se declaran. El «piso de ${m2piso} m²» es una multiplicación orientativa: cada vivienda vale según su estado, su planta y su barrio.</p>
+${faqHtml(preguntas)}`;
+  escribir('informes/vivienda-provincias-2026.html', pagina({
+    ruta, titulo, h1, descripcion, ogDescripcion: descripcion, tipo: 'Article', cuerpo,
+    ld: [articulo(h1, `https://iaencrudo.es${ruta}`, descripcion, '2026-12-17'), faqLd(preguntas)],
+  }));
+  INFORMES.push({ ruta, h1, grupo: 'Diciembre de 2026', resumen: `El valor tasado subió un ${nf(nac.variacionAnual, 1)} % en un año, hasta ${eu(nac.m2)} el m². Las provincias más caras, las que más suben y el alquiler.` });
+}
+
 // ---------------------------------------------------------------- Índice
 {
-  const descripcion = 'Informes mensuales de IA en Crudo con datos oficiales: precio de la gasolina y del diésel, precio de la luz y elecciones, con tablas por provincia.';
-  const cuerpo = `<p>Cada mes resumimos lo que han dicho los datos oficiales que recogen nuestras webs: qué ha pasado con el precio de la gasolina, de la luz y otros datos que afectan al bolsillo, con tablas por provincia y la explicación de cómo se calcula cada cifra.</p>
-<h2>Noviembre de 2026</h2>
-<ul>${INFORMES.map((i) => `<li><a href="${i.ruta}">${esc(i.h1)}</a>. ${esc(i.resumen)}</li>`).join('')}</ul>
-<p>Las cifras salen del Ministerio para la Transición Ecológica, Red Eléctrica y el Ministerio del Interior. Cómo las recogemos y sus límites, en <a href="/como-hacemos-este-contenido">cómo hacemos este contenido</a>.</p>`;
+  const descripcion = 'Informes de IA en Crudo con datos oficiales: gasolina, luz, vivienda, festivos y elecciones, con tablas por provincia y cómo se calcula cada cifra.';
+  const grupos = [...new Set(INFORMES.map((i) => i.grupo ?? 'Noviembre de 2026'))].reverse();
+  const cuerpo = `<p>Cada mes resumimos lo que dicen los datos oficiales que recogen nuestras webs: qué ha pasado con el precio de la gasolina, de la luz y de la vivienda, cómo quedan los festivos y otros datos que afectan al bolsillo. Cada informe lleva tablas por provincia o comunidad, la fuente oficial enlazada y la explicación de cómo se calcula cada cifra, con sus límites.</p>
+<p>No son noticias copiadas: las cifras se calculan con los datos que nuestras webs descargan cada día de los organismos públicos (el Ministerio para la Transición Ecológica, Red Eléctrica, el BOE, el Ministerio de Vivienda y el Ministerio del Interior). Si encuentras un error, escríbenos desde <a href="/contacto">contacto</a> y lo corregimos indicando la fecha.</p>
+${grupos.map((g) => `<h2>${g}</h2>
+<ul>${INFORMES.filter((i) => (i.grupo ?? 'Noviembre de 2026') === g).map((i) => `<li><a href="${i.ruta}">${esc(i.h1)}</a>. ${esc(CERRADOS[`informes${i.ruta.slice(9)}.html`] ?? i.resumen)}</li>`).join('')}</ul>`).join('\n')}
+<h2>Qué datos usamos</h2>
+<ul><li><strong>Carburantes:</strong> precios de todas las gasolineras de España del Geoportal de Hidrocarburos, guardados cada mañana por RepostaBarato.</li><li><strong>Luz:</strong> PVPC por horas de Red Eléctrica de España, recogido por AhorroLuz.</li><li><strong>Festivos:</strong> resolución anual del BOE y boletines de cada comunidad, recogidos por Vacacionable.</li><li><strong>Vivienda:</strong> valor tasado del Ministerio de Vivienda y Agenda Urbana y alquiler del SERPAVI, recogidos por ViviendaClara.</li><li><strong>Elecciones:</strong> escrutinio provisional del Ministerio del Interior, recogido por Elecciones al Día.</li></ul>
+<p>Cómo los recogemos y sus límites, en <a href="/como-hacemos-este-contenido">cómo hacemos este contenido</a>.</p>`;
   escribir('informes/index.html', pagina({ ruta: '/informes/', titulo: 'Informes mensuales con datos oficiales | IA en Crudo', h1: 'Informes con datos oficiales', descripcion, ogDescripcion: descripcion, tipo: 'CollectionPage', cuerpo }));
 }
 
