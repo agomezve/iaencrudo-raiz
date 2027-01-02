@@ -535,7 +535,7 @@ ${tabla(['', 'Sin impuestos', 'Con impuestos'], [
   [`Día más barato (${fechaLarga(L.diaBarato.fecha)})`, `${nf(L.diaBarato.media, 4)} €/kWh`, kwh(L.diaBarato.media)],
   [`Día más caro (${fechaLarga(L.diaCaro.fecha)})`, `${nf(L.diaCaro.media, 4)} €/kWh`, kwh(L.diaCaro.media)],
 ])}
-<p>Entre la hora más barata y la más cara hubo una diferencia de ${nf((L.precioHoraCara / L.precioHoraBarata - 1) * 100, 0)} %. Poner la lavadora o el lavavajillas a las ${hora(L.horaBarata)} en lugar de a las ${hora(L.horaCara)} es lo que más baja la factura con el PVPC.</p>
+<p>Entre la hora más barata y la más cara hubo una diferencia del ${nf((L.precioHoraCara / L.precioHoraBarata - 1) * 100, 0)} %. Poner la lavadora o el lavavajillas a las ${hora(L.horaBarata)} en lugar de a las ${hora(L.horaCara)} es lo que más baja la factura con el PVPC.</p>
 <h2>Los últimos 13 meses</h2>
 ${tabla(['Mes', 'Media con impuestos', 'Hora más barata', 'Hora más cara'], luz.meses.filter((x) => x.mes <= MES).slice(-13).map((x) => [nomMes(x.mes), kwh(x.media), hora(x.horaBarata), hora(x.horaCara)]))}
 <h2>Cómo se ha calculado</h2>
@@ -645,8 +645,8 @@ ${tabla(['Mes', 'Hora más barata', 'Hora más cara', 'Noche (0–8 h)', 'Tarde 
 ${tabla(['Mes', 'Media con impuestos', 'Hora más barata', 'Hora más cara'], [...ms].reverse().map((m) => [nom(m.mes), `${nf(m.media * IMP, 4)} €/kWh`, hora(m.horaBarata), hora(m.horaCara)]))}
 <h2>Qué hacer con esto</h2>
 <ul>
-<li><strong>De marzo a noviembre:</strong> lavadora, lavavajillas, horno o cargar el coche, a primera hora de la tarde (13:00–16:00). Es cuando más baja el precio, y también lo más cómodo.</li>
-<li><strong>De diciembre a febrero:</strong> la madrugada vuelve a ganar. Si tu lavadora tiene inicio diferido, prográmala para las 3:00 o las 4:00.</li>
+<li><strong>De ${aMediodia[0]} a ${aMediodia.at(-1)}:</strong> lavadora, lavavajillas, horno o cargar el coche, a primera hora de la tarde (13:00–16:00). Es cuando más baja el precio, y también lo más cómodo.</li>
+<li><strong>En ${y(deMadrugada)}:</strong> suele ganar la madrugada. Si tu lavadora tiene inicio diferido, prográmala para las 3:00 o las 4:00.</li>
 <li><strong>Todo el año:</strong> evita la franja de 19:00 a 21:00 para lo que gaste mucho.</li>
 </ul>
 <p>Esto solo vale si tienes la tarifa regulada (PVPC). El precio de cada hora de hoy y de mañana está en ${ext('https://ahorroluz.iaencrudo.es/', 'AhorroLuz')}, y el resumen de cada mes, en los informes de <a href="/informes/luz-noviembre-2026">luz de noviembre</a> y siguientes.</p>
@@ -662,8 +662,9 @@ ${faqHtml(preguntas)}`;
 {
   const luz = JSON.parse(readFileSync(`${AHORRO}/src/data/luz-mensual.json`, 'utf8'));
   const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-  const anios = [...new Set(luz.meses.map((m) => m.mes.slice(0, 4)))].sort();
-  const ANIO = anios.at(-1);
+  // Año fijo: la página es /informes/precio-luz-2026. Para 2027 se hace otro estudio cuando haya meses completos.
+  const ANIO = '2026';
+  const anios = ['2024', '2025', ANIO];
   const de = (a) => luz.meses.filter((m) => m.completo && m.mes.startsWith(a));
   // Se comparan los mismos meses completos del año en curso en los tres años.
   const meses = de(ANIO).map((m) => m.mes.slice(5));
